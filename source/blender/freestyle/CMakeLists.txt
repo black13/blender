@@ -583,3 +583,75 @@ endif()
 
 # RNA_prototypes.h
 add_dependencies(bf_freestyle bf_rna)
+
+set(FREESTYLE_RAW_PROBE_SRC
+  intern/probe/interface_stubs.cc
+  intern/probe/raw_viewmap_probe.cc
+)
+
+set(FREESTYLE_RAW_PROBE_ENGINE_SRC
+  intern/geometry/FastGrid.cpp
+  intern/geometry/GeomCleaner.cpp
+  intern/geometry/GeomUtils.cpp
+  intern/geometry/Grid.cpp
+  intern/geometry/GridHelpers.cpp
+  intern/geometry/HashGrid.cpp
+  intern/geometry/matrix_util.cpp
+  intern/geometry/normal_cycle.cpp
+  intern/scene_graph/IndexedFaceSet.cpp
+  intern/scene_graph/NodeGroup.cpp
+  intern/scene_graph/NodeShape.cpp
+  intern/scene_graph/NodeTransform.cpp
+  intern/scene_graph/Rep.cpp
+  intern/scene_graph/SceneVisitor.cpp
+  intern/system/BaseObject.cpp
+  intern/system/Exception.cpp
+  intern/system/Iterator.cpp
+  intern/system/RandGen.cpp
+  intern/system/StringUtils.cpp
+  intern/system/TimeStamp.cpp
+  intern/winged_edge/Curvature.cpp
+  intern/winged_edge/WEdge.cpp
+  intern/winged_edge/WFillGrid.cpp
+  intern/winged_edge/WXEdge.cpp
+  intern/winged_edge/WXEdgeBuilder.cpp
+  intern/winged_edge/WingedEdgeBuilder.cpp
+  intern/view_map/ArbitraryGridDensityProvider.cpp
+  intern/view_map/AverageAreaGridDensityProvider.cpp
+  intern/view_map/BoxGrid.cpp
+  intern/view_map/CulledOccluderSource.cpp
+  intern/view_map/FEdgeXDetector.cpp
+  intern/view_map/HeuristicGridDensityProviderFactory.cpp
+  intern/view_map/OccluderSource.cpp
+  intern/view_map/Pow23GridDensityProvider.cpp
+  intern/view_map/Silhouette.cpp
+  intern/view_map/SilhouetteGeomEngine.cpp
+  intern/view_map/SphericalGrid.cpp
+  intern/view_map/ViewEdgeXBuilder.cpp
+  intern/view_map/ViewMap.cpp
+  intern/view_map/ViewMapBuilder.cpp
+)
+
+set(FREESTYLE_RAW_PROBE_INC
+  .
+  ../blenkernel
+  ../blenlib
+  ../makesdna
+  ../render
+  ../render/intern
+  ../../../intern/guardedalloc
+)
+
+set(FREESTYLE_RAW_PROBE_LIB
+  bf_blenlib
+  bf_intern_guardedalloc
+  buildinfoobj
+  ${PLATFORM_LINKLIBS}
+)
+
+add_cc_flags_custom_test(freestyle_raw_probe)
+add_executable(freestyle_raw_probe ${FREESTYLE_RAW_PROBE_SRC} ${FREESTYLE_RAW_PROBE_ENGINE_SRC})
+setup_platform_linker_flags(freestyle_raw_probe)
+blender_target_include_dirs(freestyle_raw_probe ${FREESTYLE_RAW_PROBE_INC})
+target_compile_definitions(freestyle_raw_probe PRIVATE FREESTYLE_RAW_PROBE_TRACE)
+target_link_libraries(freestyle_raw_probe ${FREESTYLE_RAW_PROBE_LIB})

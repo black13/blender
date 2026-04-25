@@ -1050,15 +1050,27 @@ ViewMap *ViewMapBuilder::BuildViewMap(WingedEdge &we,
   _currentSVertexId = 0;
 
   // Builds initial view edges
+#ifdef FREESTYLE_RAW_PROBE_TRACE
+  cout << "probe: BuildViewMap -> computeInitialViewEdges" << endl;
+#endif
   computeInitialViewEdges(we);
 
   // Detects cusps
+#ifdef FREESTYLE_RAW_PROBE_TRACE
+  cout << "probe: BuildViewMap -> computeCusps" << endl;
+#endif
   computeCusps(_ViewMap);
 
   // Compute intersections
+#ifdef FREESTYLE_RAW_PROBE_TRACE
+  cout << "probe: BuildViewMap -> ComputeIntersections" << endl;
+#endif
   ComputeIntersections(_ViewMap, sweep_line, epsilon);
 
   // Compute visibility
+#ifdef FREESTYLE_RAW_PROBE_TRACE
+  cout << "probe: BuildViewMap -> ComputeEdgesVisibility" << endl;
+#endif
   ComputeEdgesVisibility(_ViewMap, we, bbox, sceneNumFaces, iAlgo, epsilon);
 
   return _ViewMap;
@@ -1452,26 +1464,48 @@ void ViewMapBuilder::ComputeEdgesVisibility(ViewMap *ioViewMap,
 #if 0
   iAlgo = ray_casting;  // for testing algorithms equivalence
 #endif
+#ifdef FREESTYLE_RAW_PROBE_TRACE
+  cout << "probe: ComputeEdgesVisibility -> algo=" << int(iAlgo) << " enable_qi="
+       << (_EnableQI ? "true" : "false") << endl;
+#endif
   switch (iAlgo) {
     case ray_casting:
+#ifdef FREESTYLE_RAW_PROBE_TRACE
+      cout << "probe: ComputeEdgesVisibility -> BuildGrid" << endl;
+#endif
       if (_global.debug & G_DEBUG_FREESTYLE) {
         cout << "Using ordinary ray casting" << endl;
       }
       BuildGrid(we, bbox, sceneNumFaces);
+#ifdef FREESTYLE_RAW_PROBE_TRACE
+      cout << "probe: ComputeEdgesVisibility -> ComputeRayCastingVisibility" << endl;
+#endif
       ComputeRayCastingVisibility(ioViewMap, epsilon);
       break;
     case ray_casting_fast:
+#ifdef FREESTYLE_RAW_PROBE_TRACE
+      cout << "probe: ComputeEdgesVisibility -> BuildGrid" << endl;
+#endif
       if (_global.debug & G_DEBUG_FREESTYLE) {
         cout << "Using fast ray casting" << endl;
       }
       BuildGrid(we, bbox, sceneNumFaces);
+#ifdef FREESTYLE_RAW_PROBE_TRACE
+      cout << "probe: ComputeEdgesVisibility -> ComputeFastRayCastingVisibility" << endl;
+#endif
       ComputeFastRayCastingVisibility(ioViewMap, epsilon);
       break;
     case ray_casting_very_fast:
+#ifdef FREESTYLE_RAW_PROBE_TRACE
+      cout << "probe: ComputeEdgesVisibility -> BuildGrid" << endl;
+#endif
       if (_global.debug & G_DEBUG_FREESTYLE) {
         cout << "Using very fast ray casting" << endl;
       }
       BuildGrid(we, bbox, sceneNumFaces);
+#ifdef FREESTYLE_RAW_PROBE_TRACE
+      cout << "probe: ComputeEdgesVisibility -> ComputeVeryFastRayCastingVisibility" << endl;
+#endif
       ComputeVeryFastRayCastingVisibility(ioViewMap, epsilon);
       break;
     case ray_casting_culled_adaptive_traditional:
