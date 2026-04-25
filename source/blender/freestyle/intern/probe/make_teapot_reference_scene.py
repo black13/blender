@@ -6,16 +6,26 @@ import bpy
 from mathutils import Vector
 
 
-def parse_output_path():
+def parse_paths():
     argv = sys.argv
     if "--" in argv:
         argv = argv[argv.index("--") + 1 :]
     else:
         argv = []
 
+    import_path = None
+    output_path = os.path.abspath("freestyle_teapot_reference.blend")
+
     if argv:
-        return os.path.abspath(argv[0])
-    return os.path.abspath("freestyle_teapot_reference.blend")
+        first = os.path.abspath(argv[0])
+        if first.lower().endswith(".3ds"):
+            import_path = first
+            if len(argv) > 1:
+                output_path = os.path.abspath(argv[1])
+        else:
+            output_path = first
+
+    return import_path, output_path
 
 
 def look_at(obj, target):
@@ -37,6 +47,28 @@ def purge_orphans():
                 datablock_collection.remove(datablock)
 
 
+def clear_scene():
+    for obj in list(bpy.data.objects):
+        bpy.data.objects.remove(obj, do_unlink=True)
+    purge_orphans()
+
+
+def import_3ds(filepath):
+    module_name = "io_scene_3ds"
+    if module_name not in bpy.context.preferences.addons:
+        bpy.ops.preferences.addon_enable(module=module_name)
+
+    bpy.ops.import_scene.autodesk_3ds(
+        filepath=filepath,
+        constrain_size=0.0,
+        use_image_search=False,
+        use_apply_transform=True,
+        read_keyframe=False,
+        use_world_matrix=False,
+    )
+    bpy.context.view_layer.update()
+
+
 def imported_mesh_objects():
     selected_meshes = [obj for obj in bpy.context.selected_objects if obj.type == "MESH"]
     if selected_meshes:
@@ -44,6 +76,18 @@ def imported_mesh_objects():
 
     scene_meshes = [obj for obj in bpy.context.scene.objects if obj.type == "MESH"]
     return scene_meshes
+
+
+def print_mesh_summary(label, objects):
+    print(f"{label}: {len(objects)} mesh object(s)")
+    for obj in objects:
+        print(
+            "  "
+            f"{obj.name}: verts={len(obj.data.vertices)} polys={len(obj.data.polygons)} "
+            f"location={tuple(round(v, 4) for v in obj.location)} "
+            f"scale={tuple(round(v, 4) for v in obj.scale)} "
+            f"hide_viewport={obj.hide_viewport} hide_render={obj.hide_render}"
+        )
 
 
 def combined_world_bbox(objects):
@@ -68,6 +112,14 @@ def combined_world_bbox(objects):
         raise RuntimeError("No mesh objects found for teapot reference scene.")
 
     return min_corner, max_corner
+
+
+def print_bbox(label, bbox_min, bbox_max):
+    print(
+        f"{label}: "
+        f"min={tuple(round(v, 4) for v in bbox_min)} "
+        f"max={tuple(round(v, 4) for v in bbox_max)}"
+    )
 
 
 def center_objects(objects):
@@ -108,6 +160,35 @@ def ensure_material(objects):
             obj.data.materials.append(material)
 
 
+def shade_smooth(objects):
+    for obj in objects:
+        if obj.type != "MESH":
+            continue
+        for polygon in obj.data.polygons:
+            polygon.use_smooth = True
+
+
+def ensure_visible(objects):
+    for obj in objects:
+        obj.hide_viewport = False
+        obj.hide_render = False
+        if hasattr(obj, "hide_set"):
+            obj.hide_set(False)
+        obj.select_set(True)
+
+    if objects:
+        bpy.context.view_layer.objects.active = objects[0]
+
+
+def set_origin_to_geometry(objects):
+    if not objects:
+        return
+    bpy.ops.object.select_all(action="DESELECT")
+    ensure_visible(objects)
+    bpy.ops.object.origin_set(type="ORIGIN_GEOMETRY", center="BOUNDS")
+    bpy.context.view_layer.update()
+
+
 def remove_non_mesh_objects():
     for obj in list(bpy.context.scene.objects):
         if obj.type not in {"MESH"}:
@@ -124,12 +205,20 @@ def create_camera(target, bbox_min, bbox_max):
     if radius <= 1.0e-8:
         radius = 4.0
 
-    camera.location = Vector((radius * 2.4, -radius * 2.1, radius * 1.4))
-    look_at(camera, target)
-    camera.data.lens = 55.0
+    # Favor a broad side view so the teapot silhouette reads clearly.
+    camera.location = Vector((0.0, -radius * 3.2, radius * 0.55))
+    look_at(camera, target + Vector((0.0, 0.0, radius * 0.08)))
+    camera.data.lens = 70.0
     camera.data.clip_start = 0.01
     camera.data.clip_end = radius * 20.0
     bpy.context.scene.camera = camera
+    print(
+        "camera: "
+        f"name={camera.name} "
+        f"location={tuple(round(v, 4) for v in camera.location)} "
+        f"rotation={tuple(round(v, 4) for v in camera.rotation_euler)} "
+        f"lens={camera.data.lens}"
+    )
     return camera
 
 
@@ -149,8 +238,11 @@ def configure_render(output_blend_path):
     scene.render.resolution_x = 1024
     scene.render.resolution_y = 1024
     scene.render.resolution_percentage = 100
+    scene.render.image_settings.file_format = "PNG"
     scene.frame_start = 1
     scene.frame_end = 1
+    scene.eevee.taa_render_samples = 64
+    scene.eevee.taa_samples = 16
 
     render_dir = os.path.join(os.path.dirname(output_blend_path), "renders")
     os.makedirs(render_dir, exist_ok=True)
@@ -224,25 +316,40 @@ def configure_freestyle():
 
 
 def main():
-    output_path = parse_output_path()
+    import_path, output_path = parse_paths()
     output_dir = os.path.dirname(output_path)
     if output_dir:
         os.makedirs(output_dir, exist_ok=True)
 
+    if import_path is not None:
+        if not os.path.exists(import_path):
+            raise RuntimeError(f"3DS file not found: {import_path}")
+        clear_scene()
+        import_3ds(import_path)
+
     meshes = imported_mesh_objects()
     if not meshes:
         raise RuntimeError("Import the teapot first, then run this script.")
+    print_mesh_summary("imported", meshes)
 
     remove_non_mesh_objects()
     bpy.context.view_layer.update()
 
     meshes = imported_mesh_objects()
+    ensure_visible(meshes)
+    set_origin_to_geometry(meshes)
+    bbox_min, bbox_max = combined_world_bbox(meshes)
+    print_bbox("bbox_before_normalize", bbox_min, bbox_max)
     bbox_min, bbox_max = center_objects(meshes)
     bbox_min, bbox_max = scale_objects(meshes)
     bpy.context.view_layer.update()
     bbox_min, bbox_max = combined_world_bbox(meshes)
+    print_bbox("bbox_after_normalize", bbox_min, bbox_max)
 
     ensure_material(meshes)
+    shade_smooth(meshes)
+    ensure_visible(meshes)
+    print_mesh_summary("normalized", meshes)
 
     target = (bbox_min + bbox_max) * 0.5
     radius = max((bbox_max - bbox_min).x, (bbox_max - bbox_min).y, (bbox_max - bbox_min).z)
