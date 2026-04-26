@@ -584,7 +584,19 @@ endif()
 # RNA_prototypes.h
 add_dependencies(bf_freestyle bf_rna)
 
+# When ON, the freestyle_raw_probe target compiles in the FreestyleLog
+# instrumentation primitive and any logging call sites guarded by
+# FREESTYLE_LOG_ENABLE. When OFF (default), no logging code is emitted —
+# call sites guarded by the macro are removed at preprocessing time and
+# the binary is byte-identical to a build without the option.
+#
+# Even when compiled in, logging is off at runtime unless the
+# FREESTYLE_LOG_DIR environment variable points at a writable directory.
+option(WITH_FREESTYLE_LOG "Enable Freestyle JSONL instrumentation in freestyle_raw_probe" OFF)
+
 set(FREESTYLE_RAW_PROBE_SRC
+  intern/probe/FreestyleLog.cpp
+  intern/probe/FreestyleLog.h
   intern/probe/interface_stubs.cc
   intern/probe/raw_viewmap_probe.cc
 )
@@ -654,4 +666,7 @@ add_executable(freestyle_raw_probe ${FREESTYLE_RAW_PROBE_SRC} ${FREESTYLE_RAW_PR
 setup_platform_linker_flags(freestyle_raw_probe)
 blender_target_include_dirs(freestyle_raw_probe ${FREESTYLE_RAW_PROBE_INC})
 target_compile_definitions(freestyle_raw_probe PRIVATE FREESTYLE_RAW_PROBE_TRACE)
+if(WITH_FREESTYLE_LOG)
+  target_compile_definitions(freestyle_raw_probe PRIVATE FREESTYLE_LOG_ENABLE)
+endif()
 target_link_libraries(freestyle_raw_probe ${FREESTYLE_RAW_PROBE_LIB})

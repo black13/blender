@@ -14,6 +14,8 @@
 #include "BKE_global.h"
 #include "FRS_freestyle.h"
 
+#include "FreestyleLog.h"
+
 #include "../geometry/Geom.h"
 #include "../geometry/FastGrid.h"
 #include "../scene_graph/IndexedFaceSet.h"
@@ -491,6 +493,21 @@ int main(int argc, char **argv)
     const ProbeConfig config = parse_args(argc, argv);
     ensure_dir(config.out_dir);
 
+#ifdef FREESTYLE_LOG_ENABLE
+    Freestyle::Log::init();
+    Freestyle::Log::writeManifest([&](Freestyle::Log::JsonWriter &w) {
+      w.key_string("blender_version", "3.6.23");
+      w.key_string("source", "freestyle_raw_probe");
+      w.key_string("scene", scene_name(config.scene));
+      w.key_int("argc", argc);
+      w.begin_array("argv");
+      for (int i = 0; i < argc; ++i) {
+        w.elem_string(argv[i]);
+      }
+      w.end_array();
+    });
+#endif
+
     std::cout << "stage: build input scene\n";
     NodeGroup root;
     std::vector<ObjMesh> obj_meshes;
@@ -559,10 +576,16 @@ int main(int argc, char **argv)
     dump_stats(*winged_edge, *view_map, config.scene, input_triangles, config.out_dir / "stats.txt");
 
     std::cout << "wrote probe outputs to " << config.out_dir << "\n";
+#ifdef FREESTYLE_LOG_ENABLE
+    Freestyle::Log::shutdown();
+#endif
     return 0;
   }
   catch (const std::exception &ex) {
     std::cerr << "freestyle raw probe failed: " << ex.what() << "\n";
+#ifdef FREESTYLE_LOG_ENABLE
+    Freestyle::Log::shutdown();
+#endif
     return 1;
   }
 }
