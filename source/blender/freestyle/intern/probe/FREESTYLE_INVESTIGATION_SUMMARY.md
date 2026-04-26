@@ -219,26 +219,144 @@ It is not evidence that Freestyle itself is failing.
 ### Strongest Current Comparison
 For essentially the same teapot geometry:
 
-Standalone probe:
+Standalone probe, after the loader normal and crease-angle port:
 
 - `992` winged-edge faces
-- `96` `ViewMap` edges
-- raw visible-edge PDF output
+- `215` feature edges
+- `118` silhouette edges
+- `77` crease edges
+- `148` `ViewMap` edges
+- raw / visible PDF edge output
 
 Blender reference:
 
 - `992` imported triangles retained
-- `336` `ViewMap` edges
-- `7` final strokes
+- `234` feature edges
+- `125` silhouette edges
+- `77` crease edges
+- `308` `ViewMap` edges
+- `20` final strokes
 
 This is the clearest current behavioral divergence.
 
 It means the current standalone gap is real, not just aesthetic:
 
-- host contract parity is still incomplete
-- standalone view-map setup is not yet matching Blender
-- standalone output is still closer to raw edge inspection than final Freestyle
-  stroke behavior
+- host contract parity improved materially
+- the old standalone oversmoothing bug was real and has now been reduced
+- a smaller feature-classification gap remains
+- a larger `ViewMapBuilder` / visibility gap still remains
+
+## Why Blender Differs From The Standalone Port
+
+The best current explanation is:
+
+- the raw triangle geometry is broadly the same
+- the semantic mesh data is not the same
+
+That distinction matters more than it sounds.
+
+For the teapot, both paths now agree on the coarse topological picture:
+
+- `992` faces / triangles
+- `64` border edges
+- `1456` paired non-border edges
+
+So the main difference is not that Blender has a totally different teapot.
+The main difference is that Blender enriches and interprets the `.3DS` file
+before Freestyle sees it, while the older standalone path historically passed a
+much flatter, oversmoothed interpretation downstream.
+
+### What Blender Does To The `.3DS` Data
+
+Blender's `.3DS` importer does not just read vertex positions and triangle
+indices.
+
+In the importer script:
+
+- `OBJECT_SMOOTH` is read as smoothing-group data
+- per-face visibility flags are turned into `use_edge_sharp`
+- smoothing groups become `poly.use_smooth`
+- `MORPH_SMOOTH` becomes `use_auto_smooth` plus `auto_smooth_angle`
+- object transforms from the file are applied to the imported object
+
+Those steps happen in:
+
+- `.../scripts/addons/io_scene_3ds/import_3ds.py`
+
+After that, Freestyle's Blender-side loader does another important round of
+preparation in `BlenderFileLoader::insertShapeNode`:
+
+- triangulation with `looptris_calc`
+- split loop-normal computation with `BKE_mesh_calc_normals_split`
+- use of the mesh `sharp_face` attribute
+- choice between split per-corner normals and flat per-face normals
+- object-to-world and camera-space transform
+- near/far clipping before `IndexedFaceSet` emission
+
+Those steps happen in:
+
+- `source/blender/freestyle/intern/blender_interface/BlenderFileLoader.cpp`
+
+So Blender's Freestyle path receives a mesh that already carries:
+
+- sharpness information
+- smoothing information
+- split-normal information
+- transformed and clipped triangle data
+
+### Why The Old Standalone Path Was Different
+
+The old standalone `MaxFileLoader` path used older lib3ds-style normal
+handling and effectively oversmoothed the teapot.
+
+That is why the earlier standalone counts were so far off:
+
+- `normal_discontinuity_edges: 0`
+- `hard_silhouette_candidate_edges: 0`
+- `crease_edges: 0`
+
+while Blender on the same teapot reported:
+
+- `Normal discontinuity edge count : 1456`
+- `Hard silhouette candidate edge count : 125`
+- `Crease edge count : 77`
+
+That was the key proof that the first major mismatch was semantic mesh
+preparation, not camera placement and not `ViewMapBuilder`.
+
+### What The Port Fixed
+
+The standalone probe now uses a much closer contract:
+
+- hard per-face normals in the probe path
+- Blender-like `120°` crease angle policy
+
+That moved the standalone counts much closer to Blender:
+
+- standalone: `215` feature, `118` silhouette, `77` crease
+- Blender: `234` feature, `125` silhouette, `77` crease
+
+So the loader-side normal contract was the largest early mismatch, and it was
+real.
+
+### What Still Differs
+
+Two things still differ:
+
+1. a smaller remaining classification gap
+   - `118` vs `125` hard silhouettes
+   - `215` vs `234` feature edges
+
+2. a larger downstream `ViewMap` gap
+   - standalone `148` edges
+   - Blender `308` edges
+
+So the correct current statement is:
+
+- geometry is broadly the same
+- semantic mesh interpretation is not yet fully the same
+- Blender does meaningful preprocessing and interpretation of `.3DS` data
+- the standalone path is now closer, but not yet behaviorally identical
 
 ## Current Interpretation
 
@@ -251,26 +369,25 @@ It means the current standalone gap is real, not just aesthetic:
 - Blender remains the right behavior oracle.
 
 ### What Is Not Yet Solved
-- canonical orientation normalization for imported legacy `.3DS` assets
+- the remaining front/back face classification gap on the teapot
 - camera / projection / visibility parity between standalone and Blender
+- the large `ViewMapBuilder` / visibility gap after feature classification
 - stroke-level parity between standalone output and Blender editor-mode output
 
 ## Recommended Next Steps
 
-1. Finish a canonical upright Blender teapot reference view.
-   The next fix is import-orientation normalization, not Freestyle debugging.
-
-2. Keep the Blender teapot reference render as the visual oracle.
+1. Keep the Blender teapot reference render as the visual oracle.
    That is the comparison image the standalone port should chase.
 
-3. Push the standalone host closer to Blender's pre-`WXEdgeBuilder` contract.
+2. Keep pushing the standalone host toward Blender's pre-`WXEdgeBuilder`
+   contract.
    In practice this means:
-   - orientation
-   - camera-space consistency
+   - remaining normal / smoothness parity
+   - front/back face classification parity
    - projection / viewport setup
    - grid / visibility behavior
 
-4. Compare counts and line structure again after each standalone host change.
+3. Compare counts and line structure again after each standalone host change.
    The target is not just "looks nicer"; it is better behavioral parity against
    Blender.
 

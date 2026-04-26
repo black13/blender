@@ -3,7 +3,7 @@ import os
 import sys
 
 import bpy
-from mathutils import Vector
+from mathutils import Matrix, Vector
 
 
 def parse_paths():
@@ -85,6 +85,7 @@ def print_mesh_summary(label, objects):
             "  "
             f"{obj.name}: verts={len(obj.data.vertices)} polys={len(obj.data.polygons)} "
             f"location={tuple(round(v, 4) for v in obj.location)} "
+            f"rotation={tuple(round(math.degrees(v), 3) for v in obj.rotation_euler)} "
             f"scale={tuple(round(v, 4) for v in obj.scale)} "
             f"hide_viewport={obj.hide_viewport} hide_render={obj.hide_render}"
         )
@@ -186,6 +187,20 @@ def set_origin_to_geometry(objects):
     bpy.ops.object.select_all(action="DESELECT")
     ensure_visible(objects)
     bpy.ops.object.origin_set(type="ORIGIN_GEOMETRY", center="BOUNDS")
+    bpy.context.view_layer.update()
+
+
+def canonicalize_orientation(objects):
+    if not objects:
+        return
+
+    rot = Matrix.Rotation(-math.pi / 2.0, 4, "X")
+    for obj in objects:
+        if obj.type != "MESH":
+            continue
+        obj.data.transform(rot)
+        obj.rotation_euler = (0.0, 0.0, 0.0)
+
     bpy.context.view_layer.update()
 
 
@@ -338,6 +353,7 @@ def main():
     meshes = imported_mesh_objects()
     ensure_visible(meshes)
     set_origin_to_geometry(meshes)
+    canonicalize_orientation(meshes)
     bbox_min, bbox_max = combined_world_bbox(meshes)
     print_bbox("bbox_before_normalize", bbox_min, bbox_max)
     bbox_min, bbox_max = center_objects(meshes)

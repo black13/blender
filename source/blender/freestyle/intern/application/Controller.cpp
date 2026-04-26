@@ -57,6 +57,99 @@ extern "C" {
 
 namespace Freestyle {
 
+namespace {
+
+struct EdgeDebugStats {
+  size_t feature_edges = 0;
+  size_t silhouette_edges = 0;
+  size_t border_edges = 0;
+  size_t crease_edges = 0;
+  size_t smooth_silhouette_edges = 0;
+  size_t paired_edges = 0;
+  size_t normal_discontinuity_edges = 0;
+  size_t front_facing_xor_edges = 0;
+  size_t hard_silhouette_candidate_edges = 0;
+  size_t crease_candidate_edges_07 = 0;
+  size_t crease_candidate_edges_05 = 0;
+};
+
+EdgeDebugStats collect_edge_debug_stats(WingedEdge *winged_edge)
+{
+  EdgeDebugStats stats;
+  if (winged_edge == nullptr) {
+    return stats;
+  }
+
+  vector<WShape *> &shapes = winged_edge->getWShapes();
+  for (vector<WShape *>::iterator shape = shapes.begin(); shape != shapes.end(); ++shape) {
+    vector<WEdge *> &edges = (*shape)->getEdgeList();
+    for (vector<WEdge *>::iterator edge = edges.begin(), edge_end = edges.end(); edge != edge_end;
+         ++edge) {
+      WXEdge *wxe = dynamic_cast<WXEdge *>(*edge);
+      if (wxe == nullptr) {
+        continue;
+      }
+
+      const WXNature nature = wxe->nature();
+      if (nature != Nature::NO_FEATURE) {
+        stats.feature_edges++;
+      }
+      if (nature & Nature::SILHOUETTE) {
+        stats.silhouette_edges++;
+      }
+      if (nature & Nature::BORDER) {
+        stats.border_edges++;
+      }
+      if (nature & Nature::CREASE) {
+        stats.crease_edges++;
+      }
+
+      if (!(nature & Nature::BORDER) && wxe->GetaOEdge() && wxe->GetaOEdge()->GetaFace() &&
+          wxe->GetaOEdge()->GetbFace())
+      {
+        stats.paired_edges++;
+        WXFace *fa = static_cast<WXFace *>(wxe->GetaOEdge()->GetaFace());
+        WXFace *fb = static_cast<WXFace *>(wxe->GetaOEdge()->GetbFace());
+        WVertex *avertex = wxe->GetaVertex();
+        const bool normal_discontinuity = !(fa->GetVertexNormal(avertex) ==
+                                            fb->GetVertexNormal(avertex));
+        if (normal_discontinuity) {
+          stats.normal_discontinuity_edges++;
+        }
+        if (fa->front() ^ fb->front()) {
+          stats.front_facing_xor_edges++;
+          if (normal_discontinuity) {
+            stats.hard_silhouette_candidate_edges++;
+          }
+        }
+        const real normal_dot = fa->GetVertexNormal(avertex) * fb->GetVertexNormal(avertex);
+        if (normal_dot <= 0.7f) {
+          stats.crease_candidate_edges_07++;
+        }
+        if (normal_dot <= 0.5f) {
+          stats.crease_candidate_edges_05++;
+        }
+      }
+    }
+
+    vector<WFace *> &faces = (*shape)->GetFaceList();
+    for (vector<WFace *>::iterator face = faces.begin(), face_end = faces.end(); face != face_end;
+         ++face) {
+      WXFace *wxface = dynamic_cast<WXFace *>(*face);
+      if (wxface == nullptr) {
+        continue;
+      }
+      vector<WXSmoothEdge *> smooth_edges;
+      wxface->retrieveSmoothEdges(Nature::SILHOUETTE, smooth_edges);
+      stats.smooth_silhouette_edges += smooth_edges.size();
+    }
+  }
+
+  return stats;
+}
+
+}  // namespace
+
 Controller::Controller()
 {
   const string sep(Config::DIR_SEP);
@@ -547,6 +640,18 @@ void Controller::ComputeViewMap()
   real duration = _Chrono.stop();
   if (G.debug & G_DEBUG_FREESTYLE) {
     printf("Feature lines    : %lf\n", duration);
+    const EdgeDebugStats edge_stats = collect_edge_debug_stats(_winged_edge);
+    printf("Feature edge count : %zu\n", edge_stats.feature_edges);
+    printf("Silhouette edge count : %zu\n", edge_stats.silhouette_edges);
+    printf("Smooth silhouette edge count : %zu\n", edge_stats.smooth_silhouette_edges);
+    printf("Border edge count : %zu\n", edge_stats.border_edges);
+    printf("Crease edge count : %zu\n", edge_stats.crease_edges);
+    printf("Paired edge count : %zu\n", edge_stats.paired_edges);
+    printf("Normal discontinuity edge count : %zu\n", edge_stats.normal_discontinuity_edges);
+    printf("Front-facing XOR edge count : %zu\n", edge_stats.front_facing_xor_edges);
+    printf("Hard silhouette candidate edge count : %zu\n", edge_stats.hard_silhouette_candidate_edges);
+    printf("Crease candidate edge count (<=0.7) : %zu\n", edge_stats.crease_candidate_edges_07);
+    printf("Crease candidate edge count (<=0.5) : %zu\n", edge_stats.crease_candidate_edges_05);
   }
 
   if (_pRenderMonitor->testBreak()) {
