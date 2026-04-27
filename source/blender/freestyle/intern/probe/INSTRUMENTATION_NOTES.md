@@ -210,3 +210,58 @@ for triangles that take the smoothed path.
 Stage 8 is what activates Stage 2's events at runtime. Until then the
 events are committed but inert in `bf_freestyle`. Tests of Stage 2's
 output will happen as part of Stage 8's verification.
+
+## Stage 3 — Winged-edge build instrumentation
+
+### `source/blender/freestyle/intern/winged_edge/WXEdgeBuilder.cpp`
+
+This file is in the `freestyle_raw_probe` target's source list, so the
+events fire from the probe immediately — no Stage 8 wait needed. The
+instrumentation lives in a file-static helper `fs_log_stage3()` (under
+`#ifdef FREESTYLE_LOG_ENABLE`) that walks the freshly-built `WXShape`
+post-hoc, after `buildWShape()` returns successfully. The helper is
+called at the end of `WXEdgeBuilder::visitIndexedFaceSet` only when
+`Freestyle::Log::enabled()` is true.
+
+| Event | Tier | Purpose |
+|---|---|---|
+| `wxedge.shape_begin` | — | Records `shape_id`, `ob_id` (= `WShape::GetId()`), `name` |
+| `wxedge.vertex_added` | — | First 20 exemplars: `vertex_id`, `position[3]` |
+| `wxedge.edge_added` | — | First 20 exemplars: `edge_id`, `va_id`, `vb_id`, `face_a_id`, `face_b_id` (-1 if border), `is_border` |
+| `wxedge.face_added` | — | First 20 exemplars: `face_id`, `num_oedges`, `material_idx`, `face_normal[3]`, `vertex_ids` array |
+| `wxedge.shape_summary` | **Tier 1** | All five Tier 1 counters: `num_vertices`, `num_edges`, `num_faces`, `num_border_edges`, `num_paired_edges` |
+
+`shape_id` here is a synthetic `Log::newId("shape_wxedge")` independent
+from Stage 2's `Log::newId("shape")`. The cross-stage correlation key
+is `ob_id`, which equals the `id` parameter that Stage 2 logged as
+`loader.shape_begin.ob_id`.
+
+The post-hoc walk approach (rather than instrumenting inside
+`MakeFace` / `AddVertex`) keeps the changes local to this one file
+and avoids touching the base `WingedEdgeBuilder.cpp`. The cost is
+that we cannot capture a "moment of creation" timestamp per entity —
+but for diff purposes we only need the final state, which is what we
+emit.
+
+### Verification (Stage 3, smoke run on cube111)
+
+`FREESTYLE_LOG_DIR=/tmp/fslog_stage3 freestyle_raw_probe`:
+
+| Event | Count | Notes |
+|---|---|---|
+| `shape_begin` | 1 | one `WXShape` for the cube |
+| `shape_summary` | 1 | Tier 1 counters all populated |
+| `vertex_added` | 8 | < 20 → all logged in full |
+| `edge_added` | 18 | < 20 → all logged in full |
+| `face_added` | 12 | < 20 → all logged in full |
+
+Tier 1 from `shape_summary`: `num_vertices=8`, `num_edges=18`,
+`num_faces=12`, `num_border_edges=0`, `num_paired_edges=18`. The 18
+edges (rather than 12) reflects the post-triangulation count — each
+of the 6 cube faces is split into 2 triangles, introducing one
+interior diagonal per face. 12 triangles × 3 edges / 2 (each edge
+shared by 2 triangles) = 18.
+
+**Standalone mirror:** `freestyle-qt5/src/winged_edge/WXEdgeBuilder.cpp`.
+The standalone version is older and has a slightly different signature
+but the same shape walk should work after porting `Freestyle::Log` over.
