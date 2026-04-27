@@ -4,6 +4,87 @@ Per-file notes for the Freestyle JSONL instrumentation work. Each entry
 describes what was added, why, and what the standalone (`freestyle-qt5`) would
 need to mirror to produce comparable logs.
 
+## Diff harness tiers
+
+The Stage 7 diff harness classifies every logged counter into one of four
+tiers. The tier determines whether a divergence between Blender and
+`freestyle-qt5` is a hard failure, a soft warning, or a human-review item.
+
+### Tier 1 — Mesh ingest parity (HARD FAIL)
+
+Counters that must match **exactly** (Δ = 0) on the same `.3DS` input.
+Divergence here means the loader contract is broken — it is the highest-
+severity class of failure.
+
+Tier 1 counters:
+
+- `loader.shape_summary.numFaces_after_clip`
+- `wxedge.shape_summary.num_vertices`
+- `wxedge.shape_summary.num_edges`
+- `wxedge.shape_summary.num_faces`
+- `wxedge.shape_summary.num_border_edges`
+- `wxedge.shape_summary.num_paired_edges`
+
+### Tier 2 — Feature classification parity (HARD FAIL within ±1%)
+
+Counters that must match within ±1% (rounded up to nearest integer
+tolerance). Divergence here means the detector or its inputs differ —
+e.g. the loader oversmoothing bug we already fixed.
+
+Tier 2 counters:
+
+- `detector.global_stats.total_silhouette` — within ±1%
+- `detector.global_stats.total_crease` — within ±1%
+- `detector.global_stats.total_border` — exact match (purely topological)
+- `detector.shape_stats.normal_discontinuity_edges` — exact match
+- `detector.shape_stats.front_facing_xor_edges` — within ±1%
+
+### Tier 3 — View-map and stroke output (SOFT WARNING)
+
+Reported in the markdown output but does not gate the harness exit
+code. The standalone is missing the adaptive-visibility stack and the
+chaining/style policy; differences here are expected and useful as
+*data*, not as failures.
+
+Tier 3 counters:
+
+- `viewmap.visibility_done.num_view_edges_visible`
+- `viewmap.view_edge.qi` distribution
+- `chain.summary.num_output_strokes` (N/A on standalone side)
+- `chain.summary.total_stroke_length_2d`
+
+### Tier 4 — Visual sanity (HUMAN REVIEW)
+
+Not automated. The harness produces a side-by-side thumbnail page of
+PDFs (standalone) and PNGs (Blender) for human inspection. Verdict
+is recorded in the markdown report as a one-line subjective note per
+fixture.
+
+### Harness exit code
+
+- `0` if Tiers 1 and 2 pass for every fixture
+- `1` if any Tier 1 or Tier 2 fails for any fixture
+- Tier 3 status appears in the report regardless
+- Tier 4 status is human-entered and does not affect exit code
+
+### Implications for instrumentation stage scope
+
+When implementing each instrumentation stage, the events should at
+minimum cover the Tier 1 and Tier 2 counters that originate in that
+stage. Tier 3 events are emitted but not gated. Stage scope in the
+plan:
+
+| Stage | Tier 1 counters | Tier 2 counters | Tier 3 counters |
+|---|---|---|---|
+| 2 (Loader) | `numFaces_after_clip` | — | — |
+| 3 (Winged-edge) | `num_vertices`, `num_edges`, `num_faces`, `num_border_edges`, `num_paired_edges` | — | — |
+| 4 (Detector) | — | `total_silhouette`, `total_crease`, `total_border`, `normal_discontinuity_edges`, `front_facing_xor_edges` | — |
+| 5 (View-map) | — | — | `num_view_edges_visible`, `qi`, view-edge polylines |
+| 6 (Chain/stroke) | — | — | `num_output_strokes`, `total_stroke_length_2d` |
+
+If a stage adds a logging event that doesn't feed any tier, that's a
+signal to remove it.
+
 ## Stage 1 — Build system and logging primitive
 
 ### `source/blender/freestyle/intern/probe/FreestyleLog.h`
@@ -80,3 +161,52 @@ Object-file proof of compile-time gate: with `WITH_FREESTYLE_LOG=OFF`,
 `FreestyleLog.cpp.o` is 680 bytes with no symbols. With ON, it is
 780 KB with 797 symbols. The compile-time gate is doing what the plan
 required.
+
+## Stage 2 — Loader instrumentation
+
+### `source/blender/freestyle/intern/blender_interface/BlenderFileLoader.cpp`
+
+Added seven event sites inside `insertShapeNode`, all wrapped in
+`#ifdef FREESTYLE_LOG_ENABLE`:
+
+| Event | Where | Tier | Purpose |
+|---|---|---|---|
+| `loader.shape_begin` | function entry | — | Assign and record `shape_id` for the rest of the pipeline to reuse |
+| `loader.input_counts` | after mesh-data fetch | — | `totpoly`, `totloop`, `tottri`, presence of `lnors`, `sharp_face` attribute, and Freestyle edge / face attribute layers |
+| `loader.transform` | after viewmat / obmat / nmat setup | — | Full 16-element matrices and `z_near` / `z_far` / `z_offset`. Critical for the diff harness to verify both sides use the same camera contract |
+| `loader.tri_clipped` | inside the `numTris == 0` skip path | — | Sample exemplars (first 20 + every 100th). Records `clip_flags` so we can see *which* clip plane removed the tri |
+| `loader.tri_kept` | inside the per-tri loop after smooth / face-normal branch | — | Per-tri exemplars with vertex coords, normals, **`smooth_path`** (`"lnors"` or `"face_normal"` — the critical pivot field), `mat_idx`, edge marks, face mark |
+| `loader.shape_summary` | after the per-tri loop | **Tier 1** | `numFaces_after_clip` (Tier 1 counter), plus per-shape counters for kept / clipped tris and how often each smooth path was taken |
+| `loader.ifs_emitted` | before `new IndexedFaceSet` | — | Final array sizes that go into the `IndexedFaceSet` constructor. Lets the standalone diff verify it built the same shape |
+
+Per-shape counters are local stack variables initialized just before the
+second loop and incremented inside it. Exemplar policy is "first 20 of
+each kind, then every 100th" via `(idx < 20) || (idx % 100 == 0)`.
+
+The Tier 1 promise from `loader.shape_summary.numFaces_after_clip` is
+that the same `.3DS` produces the same face count on both sides — the
+loader's job. The `loader.tri_kept.smooth_path` field is what the plan
+called "the single most important diagnostic" — it distinguishes
+Blender's split-loop-normal path from its flat-face-normal path, and
+the standalone needs to match this distribution per `.3DS` for feature
+classification to align downstream.
+
+**Standalone mirror:** the standalone counterpart is `MaxFileLoader::Load`
+in `freestyle-qt5/src/scene_graph/MaxFileLoader.cpp`. The events emitted
+should use the same names. The `smooth_path` field has only one value
+in the current standalone — `"face_normal"` — because the
+`setUseFaceNormals(true)` flag is set in the probe pipeline. After
+porting smoothing-group support, the standalone will also emit `"lnors"`
+for triangles that take the smoothed path.
+
+### Build verification (Stage 2)
+
+| Build | `WITH_FREESTYLE_LOG` | Target | Result |
+|---|---|---|---|
+| OFF | unset | `bf_freestyle` | Builds clean, no behavior change |
+| ON | set | `freestyle_raw_probe` | Builds clean (probe doesn't include `BlenderFileLoader.cpp`, so no symbol references) |
+| ON | set | `bf_freestyle` | **Not built yet** — would have unresolved `Freestyle::Log::*` symbols until Stage 8 promotes the logger |
+
+Stage 8 is what activates Stage 2's events at runtime. Until then the
+events are committed but inert in `bf_freestyle`. Tests of Stage 2's
+output will happen as part of Stage 8's verification.

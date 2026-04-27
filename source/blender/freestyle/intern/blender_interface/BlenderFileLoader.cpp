@@ -15,6 +15,10 @@
 
 #include <sstream>
 
+#ifdef FREESTYLE_LOG_ENABLE
+#  include "../probe/FreestyleLog.h"
+#endif
+
 using blender::float3;
 using blender::Span;
 
@@ -406,6 +410,20 @@ void BlenderFileLoader::insertShapeNode(Object *ob, Mesh *me, int id)
   using namespace blender;
   char *name = ob->id.name + 2;
 
+#ifdef FREESTYLE_LOG_ENABLE
+  const uint32_t fs_log_shape_id = Freestyle::Log::enabled() ?
+                                       Freestyle::Log::newId("shape") :
+                                       0u;
+  if (Freestyle::Log::enabled()) {
+    Freestyle::Log::write("loader", "shape_begin",
+        [&](Freestyle::Log::JsonWriter &w) {
+          w.key_uint("shape_id", fs_log_shape_id);
+          w.key_string("name", name);
+          w.key_int("ob_id", id);
+        });
+  }
+#endif
+
   const Span<float3> vert_positions = me->vert_positions();
   const OffsetIndices mesh_polys = me->polys();
   const Span<int> corner_verts = me->corner_verts();
@@ -430,6 +448,23 @@ void BlenderFileLoader::insertShapeNode(Object *ob, Mesh *me, int id)
   const FreestyleFace *ffa = (const FreestyleFace *)CustomData_get_layer(&me->pdata,
                                                                          CD_FREESTYLE_FACE);
 
+#ifdef FREESTYLE_LOG_ENABLE
+  if (Freestyle::Log::enabled()) {
+    const bool has_sharp_face_attr = me->attributes().contains("sharp_face");
+    Freestyle::Log::write("loader", "input_counts",
+        [&](Freestyle::Log::JsonWriter &w) {
+          w.key_uint("shape_id", fs_log_shape_id);
+          w.key_int("totpoly", me->totpoly);
+          w.key_int("totloop", me->totloop);
+          w.key_int("tottri", tottri);
+          w.key_bool("has_lnors", lnors != nullptr);
+          w.key_bool("has_sharp_face_attr", has_sharp_face_attr);
+          w.key_bool("has_freestyle_edge_layer", fed != nullptr);
+          w.key_bool("has_freestyle_face_layer", ffa != nullptr);
+        });
+  }
+#endif
+
   // Compute view matrix
   Object *ob_camera_eval = DEG_get_evaluated_object(_depsgraph, RE_GetCamera(_re));
   float viewinv[4][4], viewmat[4][4];
@@ -441,6 +476,21 @@ void BlenderFileLoader::insertShapeNode(Object *ob, Mesh *me, int id)
   mul_m4_m4m4(obmat, viewmat, ob->object_to_world);
   invert_m4_m4(nmat, obmat);
   transpose_m4(nmat);
+
+#ifdef FREESTYLE_LOG_ENABLE
+  if (Freestyle::Log::enabled()) {
+    Freestyle::Log::write("loader", "transform",
+        [&](Freestyle::Log::JsonWriter &w) {
+          w.key_uint("shape_id", fs_log_shape_id);
+          w.key_float_array("viewmat", &viewmat[0][0], 16);
+          w.key_float_array("obmat", &obmat[0][0], 16);
+          w.key_float_array("nmat", &nmat[0][0], 16);
+          w.key_double("z_near", _z_near);
+          w.key_double("z_far", _z_far);
+          w.key_double("z_offset", _z_offset);
+        });
+  }
+#endif
 
   // We count the number of triangles after the clipping by the near and far view
   // planes is applied (NOTE: mesh vertices are in the camera coordinate system).
@@ -520,6 +570,16 @@ void BlenderFileLoader::insertShapeNode(Object *ob, Mesh *me, int id)
   const VArray<bool> sharp_faces = *attributes.lookup_or_default<bool>(
       "sharp_face", ATTR_DOMAIN_FACE, false);
 
+#ifdef FREESTYLE_LOG_ENABLE
+  /* Per-shape instrumentation counters. The exemplar policy logs the
+   * first 20 of each kind in full, then samples every 100th. */
+  uint64_t fs_log_kept_count = 0;
+  uint64_t fs_log_clipped_count = 0;
+  uint64_t fs_log_used_lnors = 0;
+  uint64_t fs_log_used_face_normal = 0;
+  uint64_t fs_log_sharp_polys_seen = 0; /* per-tri count of sharp polys hit */
+#endif
+
   // We parse the vlak nodes again and import meshes while applying the clipping
   // by the near and far view planes.
   for (int a = 0; a < tottri; a++) {
@@ -538,6 +598,10 @@ void BlenderFileLoader::insertShapeNode(Object *ob, Mesh *me, int id)
     v1[2] += _z_offset;
     v2[2] += _z_offset;
     v3[2] += _z_offset;
+
+#ifdef FREESTYLE_LOG_ENABLE
+    const bool fs_log_smooth_path_lnors = (_smooth && (!sharp_faces[poly_i]) && lnors);
+#endif
 
     if (_smooth && (!sharp_faces[poly_i]) && lnors) {
       copy_v3_v3(n1, lnors[lt->tri[0]]);
@@ -562,8 +626,75 @@ void BlenderFileLoader::insertShapeNode(Object *ob, Mesh *me, int id)
 
     uint numTris = countClippedFaces(v1, v2, v3, clip);
     if (numTris == 0) {
+#ifdef FREESTYLE_LOG_ENABLE
+      if (Freestyle::Log::enabled()) {
+        const uint64_t idx = fs_log_clipped_count++;
+        const bool exemplar = (idx < 20) || (idx % 100 == 0);
+        if (exemplar) {
+          const uint32_t tri_id = Freestyle::Log::newId("tri");
+          const int64_t clip_arr[3] = {clip[0], clip[1], clip[2]};
+          Freestyle::Log::write("loader", "tri_clipped",
+              [&](Freestyle::Log::JsonWriter &w) {
+                w.key_uint("shape_id", fs_log_shape_id);
+                w.key_uint("tri_id", tri_id);
+                w.key_int("poly_i", poly_i);
+                w.key_int_array("clip_flags", clip_arr, 3);
+              });
+        }
+      }
+#endif
       continue;
     }
+
+#ifdef FREESTYLE_LOG_ENABLE
+    if (Freestyle::Log::enabled()) {
+      if (fs_log_smooth_path_lnors) {
+        fs_log_used_lnors++;
+      }
+      else {
+        fs_log_used_face_normal++;
+      }
+      if (sharp_faces[poly_i]) {
+        fs_log_sharp_polys_seen++;
+      }
+      const uint64_t idx = fs_log_kept_count++;
+      const bool exemplar = (idx < 20) || (idx % 100 == 0);
+      if (exemplar) {
+        const uint32_t tri_id = Freestyle::Log::newId("tri");
+        const float v1c[3] = {v1[0], v1[1], v1[2]};
+        const float v2c[3] = {v2[0], v2[1], v2[2]};
+        const float v3c[3] = {v3[0], v3[1], v3[2]};
+        const float n1c[3] = {n1[0], n1[1], n1[2]};
+        const float n2c[3] = {n2[0], n2[1], n2[2]};
+        const float n3c[3] = {n3[0], n3[1], n3[2]};
+        const int mat_idx = material_indices[poly_i];
+        const bool sharp = sharp_faces[poly_i];
+        const bool fm_now = (ffa) ? (ffa[poly_i].flag & FREESTYLE_FACE_MARK) != 0 : false;
+        const bool em1_now = fed ? testEdgeMark(me, fed, lt, 0) : false;
+        const bool em2_now = fed ? testEdgeMark(me, fed, lt, 1) : false;
+        const bool em3_now = fed ? testEdgeMark(me, fed, lt, 2) : false;
+        Freestyle::Log::write("loader", "tri_kept",
+            [&](Freestyle::Log::JsonWriter &w) {
+              w.key_uint("shape_id", fs_log_shape_id);
+              w.key_uint("tri_id", tri_id);
+              w.key_int("poly_i", poly_i);
+              w.key_bool("sharp_face", sharp);
+              w.key_string("smooth_path", fs_log_smooth_path_lnors ? "lnors" : "face_normal");
+              w.key_float_array("v1", v1c, 3);
+              w.key_float_array("v2", v2c, 3);
+              w.key_float_array("v3", v3c, 3);
+              w.key_float_array("n1", n1c, 3);
+              w.key_float_array("n2", n2c, 3);
+              w.key_float_array("n3", n3c, 3);
+              w.key_int("mat_idx", mat_idx);
+              w.key_bool("em1", em1_now);
+              w.key_bool("em2", em2_now);
+              w.key_bool("em3", em3_now);
+              w.key_bool("fm", fm_now);
+            });
+      }
+    }
+#endif
 
     bool fm = (ffa) ? (ffa[poly_i].flag & FREESTYLE_FACE_MARK) != 0 : false;
     bool em1 = false, em2 = false, em3 = false;
@@ -632,6 +763,30 @@ void BlenderFileLoader::insertShapeNode(Object *ob, Mesh *me, int id)
   }
 
   MEM_freeN(mlooptri);
+
+#ifdef FREESTYLE_LOG_ENABLE
+  if (Freestyle::Log::enabled()) {
+    /* Count distinct polygons with sharp_face=true rather than per-tri hits. */
+    uint64_t fs_log_sharp_poly_count = 0;
+    for (int poly_i = 0; poly_i < me->totpoly; ++poly_i) {
+      if (sharp_faces[poly_i]) {
+        fs_log_sharp_poly_count++;
+      }
+    }
+    Freestyle::Log::write("loader", "shape_summary",
+        [&](Freestyle::Log::JsonWriter &w) {
+          w.key_uint("shape_id", fs_log_shape_id);
+          w.key_uint("numFaces_after_clip", numFaces);
+          w.key_uint("numFaces_used_lnors", fs_log_used_lnors);
+          w.key_uint("numFaces_used_face_normal", fs_log_used_face_normal);
+          w.key_uint("numFaces_with_sharp_face_attr", fs_log_sharp_poly_count);
+          w.key_uint("num_materials",
+                     static_cast<uint64_t>(meshFrsMaterials.size()));
+          w.key_uint("num_kept_triangles", fs_log_kept_count);
+          w.key_uint("num_clipped_triangles", fs_log_clipped_count);
+        });
+  }
+#endif
 
   // We might have several times the same vertex. We want a clean
   // shape with no real-vertex. Here, we are making a cleaning pass.
@@ -771,6 +926,21 @@ void BlenderFileLoader::insertShapeNode(Object *ob, Mesh *me, int id)
              (detriList.size() > 1) ? "s" : "");
     }
   }
+
+#ifdef FREESTYLE_LOG_ENABLE
+  if (Freestyle::Log::enabled()) {
+    Freestyle::Log::write("loader", "ifs_emitted",
+        [&](Freestyle::Log::JsonWriter &w) {
+          w.key_uint("shape_id", fs_log_shape_id);
+          w.key_uint("vertices_size", cvSize);
+          w.key_uint("normals_size", cnSize);
+          w.key_uint("vindices_size", viSize);
+          w.key_uint("nindices_size", niSize);
+          w.key_uint("mindices_size", viSize);
+          w.key_uint("num_face_edge_marks", numFaces);
+        });
+  }
+#endif
 
   // Create the IndexedFaceSet with the retrieved attributes
   IndexedFaceSet *rep;
