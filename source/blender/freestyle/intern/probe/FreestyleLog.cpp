@@ -86,6 +86,18 @@ void shutdown()
 
 bool enabled()
 {
+  /* Lazy init: when FreestyleLog is linked into bf_freestyle, there is no
+   * single Blender startup hook that calls Log::init() up front. The probe
+   * does call init() explicitly, but a full Blender render reaches Log::write
+   * without one. Lazy-initialize here so the first call to enabled() (or the
+   * first call to write() which calls enabled()) reads FREESTYLE_LOG_DIR and
+   * sets up the streams.
+   *
+   * Freestyle's pipeline runs single-threaded per scene during a render, so
+   * a relaxed flag check before init() is sufficient. */
+  if (!g_initialized.load(std::memory_order_acquire)) {
+    init();
+  }
   return g_enabled.load(std::memory_order_relaxed);
 }
 
