@@ -412,3 +412,69 @@ the standalone gets a basic stroke layer (planned future work), the
 same Stage 6 events should be emitted there. Until then, the diff
 harness will report `chain.summary.num_output_strokes` as N/A on the
 standalone side — which is the correct Tier 3 soft-warning behavior.
+
+## Stage 7 — Manifest, run-script, and diff harness
+
+### `source/blender/freestyle/intern/probe/run_logged.sh`
+
+Shell wrapper that runs the probe with `FREESTYLE_LOG_DIR` set and
+captures reproducibility metadata into a separate `run_info.json` next
+to the probe's own `manifest.json`. Captures: git branch and rev of
+the Blender tree, ISO-8601 UTC timestamp, host, user, probe binary
+sha256, fixture path and sha256 (auto-detected from any `.3DS`/`.obj`
+in the args), and the full argv. Detects the probe binary in common
+build locations or honors `FREESTYLE_PROBE` env override. Exits with
+the probe's exit code and prints a one-line summary of records and
+stage files written.
+
+### `source/blender/freestyle/intern/probe/diff_logs.py`
+
+Python diff harness. Reads two log directories, classifies counter
+divergences by tier (using a constants table at top of file that must
+stay in sync with the Tier 1 / 2 / 3 definitions in this document), and
+emits a markdown report. Tier 1 fails on any non-zero delta. Tier 2
+fails if `|a - b| > max(1, tolerance_pct/100 * max(|a|, |b|))`. Tier 3
+is report-only.
+
+The report includes:
+
+- Verdict (PASS / FAIL) with failure counts per tier
+- Manifest comparison table
+- Run info comparison table
+- Per-tier failure tables (only the failing rows)
+- Per-stage event counts (always shown, both sides)
+
+Exit code 0 on PASS, 1 on FAIL.
+
+The harness intentionally does not diff individual exemplar payloads
+(per-vertex, per-edge, per-face) because exemplar IDs are
+implementation-dependent and would produce noise. Counters and event
+counts are the comparison surface.
+
+### Self-test verification
+
+| Test | Expected | Result |
+|---|---|---|
+| Identical Blender vs Blender runs | PASS, exit 0 | ✓ verified |
+| `wxedge.shape_summary.num_faces` mutated 12→13 | FAIL, Tier 1 row | ✓ verified |
+| `detector.global_stats.total_silhouette` 4→5 (Δ=1, tol=1) | PASS, exit 0 | ✓ verified |
+| `detector.global_stats.total_silhouette` 4→100 | FAIL, Tier 2 row | ✓ verified |
+
+### Standalone mirror
+
+The standalone (`freestyle-qt5/tools/freestyle_3ds_probe`) does not yet
+emit JSONL logs. To make the diff harness useful end-to-end, the
+standalone needs:
+
+1. A copy of `FreestyleLog.{h,cpp}` in `freestyle-qt5/src/system/` (or a
+   new `freestyle-qt5/src/probe/`).
+2. A `WITH_FREESTYLE_LOG` CMake option in the standalone tree.
+3. Same-named events emitted at corresponding call sites in
+   `MaxFileLoader.cpp`, `WXEdgeBuilder.cpp`, `FEdgeXDetector.cpp`,
+   `ViewMapBuilder.cpp`. Stage 6 (chain/stroke) is N/A until the
+   standalone gets stroke output.
+4. A standalone equivalent of `run_logged.sh`.
+
+Until those land, the harness is useful for Blender-vs-Blender
+regression testing (e.g. confirming that adding new Freestyle code did
+not change the output) and for the eventual cross-tree diff.
