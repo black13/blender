@@ -478,3 +478,66 @@ standalone needs:
 Until those land, the harness is useful for Blender-vs-Blender
 regression testing (e.g. confirming that adding new Freestyle code did
 not change the output) and for the eventual cross-tree diff.
+
+## Stage 8 — Promote logging into bf_freestyle
+
+### `source/blender/freestyle/CMakeLists.txt`
+
+Three coordinated changes:
+
+1. The `option(WITH_FREESTYLE_LOG ...)` was moved to the top of the
+   file (line ~4) so it is in scope when `SRC` is being assembled.
+2. When the option is ON, `intern/probe/FreestyleLog.{cpp,h}` are
+   appended to the `SRC` list that feeds `blender_add_lib(bf_freestyle ...)`.
+3. When the option is ON, `target_compile_definitions(bf_freestyle
+   PRIVATE FREESTYLE_LOG_ENABLE)` is applied after the library is
+   created, so the Stage 2 and Stage 6 call sites (in
+   `BlenderFileLoader.cpp`, `Operators.cpp`, `Canvas.cpp`) compile
+   their logging blocks instead of preprocessing them away.
+
+The change is opt-in: `WITH_FREESTYLE_LOG` defaults to OFF, so a fresh
+Blender build is byte-identical to upstream.
+
+### Verification (Stage 8)
+
+| Build | Target | `Freestyle::Log::*` symbols | `BlenderFileLoader.cpp.o` | `Operators.cpp.o` |
+|---|---|---|---|---|
+| OFF | `bf_freestyle` | **0** | 1.13 MB (unchanged from pre-instrumentation) | 1.16 MB |
+| ON | `bf_freestyle` | 17+ | 2.18 MB (+1.04 MB for Stage 2 events) | 1.64 MB (+0.48 MB for Stage 6) |
+
+Downstream link verified: `bf_python` (which transitively depends on
+`bf_freestyle`) builds and links cleanly with the ON config.
+
+### What activates
+
+After Stage 8, a full Blender render with the logging build (and
+`FREESTYLE_LOG_DIR` set in the environment) produces:
+
+- `loader.jsonl` — Stage 2 events fire from `BlenderFileLoader::insertShapeNode`
+- `wxedge.jsonl` — Stage 3 events fire from `WXEdgeBuilder::visitIndexedFaceSet`
+- `detector.jsonl` — Stage 4 events fire from `FEdgeXDetector::processShapes`
+- `viewmap.jsonl` — Stage 5 events fire from `ViewMapBuilder::BuildViewMap`
+- `chain.jsonl` — Stage 6 events fire from `Operators::create` and `Canvas::Draw`
+
+The probe target continues to fire only Stages 3-5 because it
+constructs its scene programmatically and does not go through
+`BlenderFileLoader` or `Canvas::Draw`.
+
+### Build instructions for the full Blender app
+
+```bash
+cmake -S /Users/jjosburn/temp/blender-3.6.23 \
+      -B /Users/jjosburn/temp/blender-3.6.23/build_probe_log \
+      -DCMAKE_BUILD_TYPE=Debug -DWITH_FREESTYLE_LOG=ON
+cmake --build /Users/jjosburn/temp/blender-3.6.23/build_probe_log \
+      --target blender -j4
+
+FREESTYLE_LOG_DIR=/tmp/fslog_blender \
+  build_probe_log/bin/Blender.app/Contents/MacOS/Blender \
+  --factory-startup --debug-freestyle \
+  -b /path/to/scene.blend -f 1
+```
+
+The full build takes ~30 minutes the first time. Subsequent rebuilds
+after Freestyle source changes only relink Blender and are minutes,
+not hours.

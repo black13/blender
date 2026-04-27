@@ -1,6 +1,13 @@
 # SPDX-License-Identifier: GPL-2.0-or-later
 # Copyright 2006 Blender Foundation
 
+# When ON, JSONL instrumentation is compiled into both the freestyle_raw_probe
+# target and the bf_freestyle library used by the full Blender app. When OFF
+# (default), all logging call sites guarded by FREESTYLE_LOG_ENABLE are removed
+# at preprocessing time. Even when compiled in, logging is off at runtime
+# unless FREESTYLE_LOG_DIR is set in the environment.
+option(WITH_FREESTYLE_LOG "Enable Freestyle JSONL instrumentation" OFF)
+
 set(SRC
   FRS_freestyle.h
   intern/application/AppCanvas.cpp
@@ -528,6 +535,13 @@ set(SRC
   intern/winged_edge/WingedEdgeBuilder.h
 )
 
+if(WITH_FREESTYLE_LOG)
+  list(APPEND SRC
+    intern/probe/FreestyleLog.cpp
+    intern/probe/FreestyleLog.h
+  )
+endif()
+
 set(LIB
   bf_python_mathutils
 
@@ -584,15 +598,9 @@ endif()
 # RNA_prototypes.h
 add_dependencies(bf_freestyle bf_rna)
 
-# When ON, the freestyle_raw_probe target compiles in the FreestyleLog
-# instrumentation primitive and any logging call sites guarded by
-# FREESTYLE_LOG_ENABLE. When OFF (default), no logging code is emitted —
-# call sites guarded by the macro are removed at preprocessing time and
-# the binary is byte-identical to a build without the option.
-#
-# Even when compiled in, logging is off at runtime unless the
-# FREESTYLE_LOG_DIR environment variable points at a writable directory.
-option(WITH_FREESTYLE_LOG "Enable Freestyle JSONL instrumentation in freestyle_raw_probe" OFF)
+if(WITH_FREESTYLE_LOG)
+  target_compile_definitions(bf_freestyle PRIVATE FREESTYLE_LOG_ENABLE)
+endif()
 
 set(FREESTYLE_RAW_PROBE_SRC
   intern/probe/FreestyleLog.cpp
