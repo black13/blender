@@ -265,3 +265,56 @@ shared by 2 triangles) = 18.
 **Standalone mirror:** `freestyle-qt5/src/winged_edge/WXEdgeBuilder.cpp`.
 The standalone version is older and has a slightly different signature
 but the same shape walk should work after porting `Freestyle::Log` over.
+
+## Stage 4 — Feature detector instrumentation
+
+### `source/blender/freestyle/intern/view_map/FEdgeXDetector.cpp`
+
+This file is in the `freestyle_raw_probe` target's source list, so the
+events fire from the probe immediately. The instrumentation lives in a
+file-static helper `fs_log_stage4()` and a `Stage4Counters` POD, both
+under `#ifdef FREESTYLE_LOG_ENABLE`. The helper is called once per
+shape after all classification passes (`processBorderShape`,
+`processCreaseShape`, `processSilhouetteShape`, etc.) have run and the
+edge natures are final. A `detector.global_stats` event is emitted at
+function exit with totals across all shapes.
+
+| Event | Tier | Purpose |
+|---|---|---|
+| `detector.config` | — | Once at `processShapes` entry. Crease angle threshold, sphere radius, kr_derivative_epsilon, enables for ridges/suggestive/material, viewpoint, orthographic flag, num_shapes |
+| `detector.shape_begin` | — | Per-shape, with `shape_id` and `ob_id` |
+| `detector.edge_classified` | — | First 20 classified edges per shape: nature_flags array, dihedral_cos, normal_disc, ff_xor, is_paired |
+| `detector.shape_stats` | **Tier 1 / 2** | All per-shape Tier 2 counters: feature_edges, silhouette_edges, crease_edges, plus Tier 1 corroborators paired_edges, normal_discontinuity_edges, ff_xor_edges, hard_silhouette_candidates, crease_candidates_07/05, smooth_silhouette_layers, plus the secondary counters (ridge, valley, suggestive_contour, material_boundary, edge_mark) |
+| `detector.global_stats` | **Tier 2** | Totals across all shapes |
+
+The per-edge geometric inputs (`dihedral_cos`, `normal_disc`,
+`ff_xor`) are computed with the same logic as the temporary debug
+counters that lived in `Controller.cpp::collect_edge_debug_stats` from
+the prior session — that function can be removed once Stage 8 promotes
+the logger and the printf path is no longer needed.
+
+### Verification (Stage 4, smoke run on cube111)
+
+Output of `LC_ALL=C jq` over `/tmp/fslog_stage4/detector.jsonl`:
+
+| Counter | Value | Interpretation |
+|---|---|---|
+| `total_edges` | 18 | post-triangulation cube |
+| `paired_edges` | 18 | every edge has both faces (closed cube) |
+| `border_edges` | 0 | no boundary |
+| `normal_discontinuity_edges` | 12 | the 12 face-diagonals from triangulation |
+| `ff_xor_edges` | 4 | front/back camera split |
+| `hard_silhouette_candidates` | 4 | matches `ff_xor` ∩ `normal_disc` |
+| `silhouette_edges` | 4 | classifier accepted all 4 hard candidates |
+| `crease_edges` | 12 | each face-diagonal is a 90° fold |
+| `feature_edges` | 12 | union of silhouettes and creases (silhouettes are subset of creases here) |
+
+These counters are exactly the diagnostic surface we used to debug the
+loader oversmoothing bug manually. Now they emit as structured JSONL
+ready for the Stage 7 diff harness.
+
+**Standalone mirror:** `freestyle-qt5/src/view_map/FEdgeXDetector.cpp`.
+The standalone version exposes the same `_creaseAngle`, `_sphereRadius`,
+viewpoint, etc. The Stage 4 counters can all be computed from the
+standalone's WXEdge nature() and front() accessors which exist on both
+sides.

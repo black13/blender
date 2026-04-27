@@ -16,7 +16,228 @@
 
 #include "BKE_global.h"
 
+#ifdef FREESTYLE_LOG_ENABLE
+#  include "../probe/FreestyleLog.h"
+#  include "../winged_edge/WXEdge.h"
+#endif
+
 namespace Freestyle {
+
+#ifdef FREESTYLE_LOG_ENABLE
+namespace {
+
+/* Per-shape counters used by Stage 4 detector instrumentation. */
+struct Stage4Counters {
+  uint64_t feature_edges = 0;
+  uint64_t silhouette_edges = 0;
+  uint64_t border_edges = 0;
+  uint64_t crease_edges = 0;
+  uint64_t ridge_edges = 0;
+  uint64_t valley_edges = 0;
+  uint64_t suggestive_contour_edges = 0;
+  uint64_t material_boundary_edges = 0;
+  uint64_t edge_mark_edges = 0;
+  uint64_t smooth_silhouette_layers = 0;
+
+  uint64_t total_edges = 0;
+  uint64_t paired_edges = 0;
+  uint64_t normal_discontinuity_edges = 0;
+  uint64_t ff_xor_edges = 0;
+  uint64_t hard_silhouette_candidates = 0;
+  uint64_t crease_candidates_07 = 0;
+  uint64_t crease_candidates_05 = 0;
+};
+
+constexpr size_t kFs4Exemplars = 20;
+
+void fs_log_stage4(WXShape *wxs, uint32_t shape_id, real crease_angle, Stage4Counters *global)
+{
+  Freestyle::Log::write("detector", "shape_begin",
+      [&](Freestyle::Log::JsonWriter &w) {
+        w.key_uint("shape_id", shape_id);
+        w.key_int("ob_id", wxs->GetId());
+      });
+
+  Stage4Counters c;
+  std::vector<WEdge *> &edges = wxs->getEdgeList();
+  c.total_edges = static_cast<uint64_t>(edges.size());
+
+  /* Walk edges and accumulate counters. Also emit per-edge exemplars. */
+  size_t exemplar_emitted = 0;
+  for (WEdge *e : edges) {
+    WXEdge *wxe = dynamic_cast<WXEdge *>(e);
+    if (wxe == nullptr) {
+      continue;
+    }
+    const Nature::EdgeNature nature = wxe->nature();
+    if (nature != Nature::NO_FEATURE) {
+      c.feature_edges++;
+    }
+    if (nature & Nature::SILHOUETTE) {
+      c.silhouette_edges++;
+    }
+    if (nature & Nature::BORDER) {
+      c.border_edges++;
+    }
+    if (nature & Nature::CREASE) {
+      c.crease_edges++;
+    }
+    if (nature & Nature::RIDGE) {
+      c.ridge_edges++;
+    }
+    if (nature & Nature::VALLEY) {
+      c.valley_edges++;
+    }
+    if (nature & Nature::SUGGESTIVE_CONTOUR) {
+      c.suggestive_contour_edges++;
+    }
+    if (nature & Nature::MATERIAL_BOUNDARY) {
+      c.material_boundary_edges++;
+    }
+    if (nature & Nature::EDGE_MARK) {
+      c.edge_mark_edges++;
+    }
+
+    /* Geometric candidates: paired, normal-discontinuity, front-facing-XOR. */
+    real dihedral_cos = 0.0;
+    bool normal_disc = false;
+    bool ff_xor = false;
+    bool is_paired = false;
+    if (!(nature & Nature::BORDER) && wxe->GetaOEdge() && wxe->GetaOEdge()->GetaFace() &&
+        wxe->GetaOEdge()->GetbFace())
+    {
+      is_paired = true;
+      c.paired_edges++;
+      WXFace *fa = static_cast<WXFace *>(wxe->GetaOEdge()->GetaFace());
+      WXFace *fb = static_cast<WXFace *>(wxe->GetaOEdge()->GetbFace());
+      WVertex *avertex = wxe->GetaVertex();
+      const Vec3f &na = fa->GetVertexNormal(avertex);
+      const Vec3f &nb = fb->GetVertexNormal(avertex);
+      normal_disc = !(na == nb);
+      if (normal_disc) {
+        c.normal_discontinuity_edges++;
+      }
+      if (fa->front() ^ fb->front()) {
+        c.ff_xor_edges++;
+        ff_xor = true;
+        if (normal_disc) {
+          c.hard_silhouette_candidates++;
+        }
+      }
+      dihedral_cos = na * nb;
+      if (dihedral_cos <= 0.7) {
+        c.crease_candidates_07++;
+      }
+      if (dihedral_cos <= 0.5) {
+        c.crease_candidates_05++;
+      }
+    }
+
+    /* Exemplar emission: first 20 of any classified edge in full. */
+    if (exemplar_emitted < kFs4Exemplars && nature != Nature::NO_FEATURE) {
+      const Nature::EdgeNature nat_local = nature;
+      const real dh = dihedral_cos;
+      const bool nd = normal_disc;
+      const bool ffx = ff_xor;
+      const bool pr = is_paired;
+      const int eid = wxe->GetId();
+      Freestyle::Log::write("detector", "edge_classified",
+          [&](Freestyle::Log::JsonWriter &w) {
+            w.key_uint("shape_id", shape_id);
+            w.key_int("edge_id", eid);
+            w.begin_array("nature_flags");
+            if (nat_local & Nature::SILHOUETTE) {
+              w.elem_string("silhouette");
+            }
+            if (nat_local & Nature::BORDER) {
+              w.elem_string("border");
+            }
+            if (nat_local & Nature::CREASE) {
+              w.elem_string("crease");
+            }
+            if (nat_local & Nature::RIDGE) {
+              w.elem_string("ridge");
+            }
+            if (nat_local & Nature::VALLEY) {
+              w.elem_string("valley");
+            }
+            if (nat_local & Nature::SUGGESTIVE_CONTOUR) {
+              w.elem_string("suggestive_contour");
+            }
+            if (nat_local & Nature::MATERIAL_BOUNDARY) {
+              w.elem_string("material_boundary");
+            }
+            if (nat_local & Nature::EDGE_MARK) {
+              w.elem_string("edge_mark");
+            }
+            w.end_array();
+            w.key_double("dihedral_cos", dh);
+            w.key_bool("normal_disc", nd);
+            w.key_bool("ff_xor", ffx);
+            w.key_bool("is_paired", pr);
+          });
+      exemplar_emitted++;
+    }
+  }
+
+  /* Per-shape smooth-silhouette layer count. */
+  std::vector<WFace *> &faces = wxs->GetFaceList();
+  for (WFace *wf : faces) {
+    WXFace *wxf = dynamic_cast<WXFace *>(wf);
+    if (wxf == nullptr) {
+      continue;
+    }
+    std::vector<WXSmoothEdge *> smooth_edges;
+    wxf->retrieveSmoothEdges(Nature::SILHOUETTE, smooth_edges);
+    c.smooth_silhouette_layers += smooth_edges.size();
+  }
+
+  /* Tier 1 / Tier 2 shape_stats. */
+  Freestyle::Log::write("detector", "shape_stats",
+      [&](Freestyle::Log::JsonWriter &w) {
+        w.key_uint("shape_id", shape_id);
+        w.key_uint("total_edges", c.total_edges);
+        w.key_uint("paired_edges", c.paired_edges);
+        w.key_uint("border_edges", c.border_edges);
+        w.key_uint("normal_discontinuity_edges", c.normal_discontinuity_edges);
+        w.key_uint("ff_xor_edges", c.ff_xor_edges);
+        w.key_uint("hard_silhouette_candidates", c.hard_silhouette_candidates);
+        w.key_uint("crease_candidates_07", c.crease_candidates_07);
+        w.key_uint("crease_candidates_05", c.crease_candidates_05);
+        w.key_uint("feature_edges", c.feature_edges);
+        w.key_uint("silhouette_edges", c.silhouette_edges);
+        w.key_uint("crease_edges", c.crease_edges);
+        w.key_uint("ridge_edges", c.ridge_edges);
+        w.key_uint("valley_edges", c.valley_edges);
+        w.key_uint("suggestive_contour_edges", c.suggestive_contour_edges);
+        w.key_uint("material_boundary_edges", c.material_boundary_edges);
+        w.key_uint("edge_mark_edges", c.edge_mark_edges);
+        w.key_uint("smooth_silhouette_layers", c.smooth_silhouette_layers);
+        w.key_double("crease_angle_threshold", crease_angle);
+      });
+
+  /* Accumulate into globals. */
+  global->feature_edges += c.feature_edges;
+  global->silhouette_edges += c.silhouette_edges;
+  global->border_edges += c.border_edges;
+  global->crease_edges += c.crease_edges;
+  global->ridge_edges += c.ridge_edges;
+  global->valley_edges += c.valley_edges;
+  global->suggestive_contour_edges += c.suggestive_contour_edges;
+  global->material_boundary_edges += c.material_boundary_edges;
+  global->edge_mark_edges += c.edge_mark_edges;
+  global->smooth_silhouette_layers += c.smooth_silhouette_layers;
+  global->total_edges += c.total_edges;
+  global->paired_edges += c.paired_edges;
+  global->normal_discontinuity_edges += c.normal_discontinuity_edges;
+  global->ff_xor_edges += c.ff_xor_edges;
+  global->hard_silhouette_candidates += c.hard_silhouette_candidates;
+  global->crease_candidates_07 += c.crease_candidates_07;
+  global->crease_candidates_05 += c.crease_candidates_05;
+}
+
+}  // namespace
+#endif /* FREESTYLE_LOG_ENABLE */
 
 void FEdgeXDetector::processShapes(WingedEdge &we)
 {
@@ -34,6 +255,25 @@ void FEdgeXDetector::processShapes(WingedEdge &we)
     _pProgressBar->setProgress(0);
     progressBarDisplay = true;
   }
+
+#ifdef FREESTYLE_LOG_ENABLE
+  Stage4Counters fs_log_global;
+  if (Freestyle::Log::enabled()) {
+    Freestyle::Log::write("detector", "config",
+        [&](Freestyle::Log::JsonWriter &w) {
+          w.key_double("crease_angle_threshold", _creaseAngle);
+          w.key_double("sphere_radius", _sphereRadius);
+          w.key_double("kr_derivative_epsilon", _kr_derivative_epsilon);
+          w.key_bool("enable_ridges_valleys", _computeRidgesAndValleys);
+          w.key_bool("enable_suggestive_contours", _computeSuggestiveContours);
+          w.key_bool("enable_material_boundaries", _computeMaterialBoundaries);
+          w.key_bool("orthographic", _orthographicProjection);
+          const float vp[3] = {_Viewpoint.x(), _Viewpoint.y(), _Viewpoint.z()};
+          w.key_float_array("viewpoint", vp, 3);
+          w.key_uint("num_shapes", static_cast<uint64_t>(wshapes.size()));
+        });
+  }
+#endif
 
   for (vector<WShape *>::const_iterator it = wshapes.begin(); it != wshapes.end(); it++) {
     if (_pRenderMonitor && _pRenderMonitor->testBreak()) {
@@ -92,6 +332,13 @@ void FEdgeXDetector::processShapes(WingedEdge &we)
       _pProgressBar->setProgress(_pProgressBar->getProgress() + 1);
     }
 
+#ifdef FREESTYLE_LOG_ENABLE
+    if (Freestyle::Log::enabled()) {
+      const uint32_t shape_id = Freestyle::Log::newId("shape_detector");
+      fs_log_stage4(wxs, shape_id, _creaseAngle, &fs_log_global);
+    }
+#endif
+
     wxs->setComputeViewIndependentFlag(false);
     _computeViewIndependent = false;
     _changes = false;
@@ -99,6 +346,36 @@ void FEdgeXDetector::processShapes(WingedEdge &we)
     // reset user data
     (*it)->ResetUserData();
   }
+
+#ifdef FREESTYLE_LOG_ENABLE
+  if (Freestyle::Log::enabled()) {
+    Freestyle::Log::write("detector", "global_stats",
+        [&](Freestyle::Log::JsonWriter &w) {
+          w.key_uint("total_shapes", static_cast<uint64_t>(wshapes.size()));
+          w.key_uint("total_silhouette", fs_log_global.silhouette_edges);
+          w.key_uint("total_smooth_silhouette_layers",
+                     fs_log_global.smooth_silhouette_layers);
+          w.key_uint("total_border", fs_log_global.border_edges);
+          w.key_uint("total_crease", fs_log_global.crease_edges);
+          w.key_uint("total_ridge", fs_log_global.ridge_edges);
+          w.key_uint("total_valley", fs_log_global.valley_edges);
+          w.key_uint("total_suggestive", fs_log_global.suggestive_contour_edges);
+          w.key_uint("total_material_boundary",
+                     fs_log_global.material_boundary_edges);
+          w.key_uint("total_edge_mark", fs_log_global.edge_mark_edges);
+          w.key_uint("total_paired_edges", fs_log_global.paired_edges);
+          w.key_uint("total_normal_discontinuity_edges",
+                     fs_log_global.normal_discontinuity_edges);
+          w.key_uint("total_ff_xor_edges", fs_log_global.ff_xor_edges);
+          w.key_uint("total_hard_silhouette_candidates",
+                     fs_log_global.hard_silhouette_candidates);
+          w.key_uint("total_crease_candidates_07",
+                     fs_log_global.crease_candidates_07);
+          w.key_uint("total_crease_candidates_05",
+                     fs_log_global.crease_candidates_05);
+        });
+  }
+#endif
 }
 
 // GENERAL STUFF
