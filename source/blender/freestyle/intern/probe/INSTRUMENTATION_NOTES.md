@@ -318,3 +318,54 @@ The standalone version exposes the same `_creaseAngle`, `_sphereRadius`,
 viewpoint, etc. The Stage 4 counters can all be computed from the
 standalone's WXEdge nature() and front() accessors which exist on both
 sides.
+
+## Stage 5 — View-map build instrumentation
+
+### `source/blender/freestyle/intern/view_map/ViewMapBuilder.cpp`
+
+This file is in the `freestyle_raw_probe` target's source list, so
+events fire from the probe immediately. Five sub-stage events bracket
+each phase of `BuildViewMap`, plus a per-ViewEdge exemplar pass after
+visibility is resolved.
+
+| Event | Tier | Purpose |
+|---|---|---|
+| `viewmap.config` | — | Once at `BuildViewMap` entry. `visibility_algo` (string-named, covering all seven `visibility_algo` enum values), `epsilon`, `scene_num_faces`, `enable_qi` |
+| `viewmap.initial_view_edges` | — | After `computeInitialViewEdges`: counts of view edges, view vertices, FEdges, SVertices |
+| `viewmap.cusps` | — | After `computeCusps`: `num_cusps_added` (delta in view-vertex count), absolute total |
+| `viewmap.intersections` | — | After `ComputeIntersections`: `num_intersections_added` (delta in view-vertex count), absolute total |
+| `viewmap.visibility_done` | **Tier 3** | After `ComputeEdgesVisibility`: total view edges and QI distribution (`qi_0`, `qi_1`, `qi_2plus`) |
+| `viewmap.view_edge` | **Tier 3** | First 50 ViewEdges in full: `view_edge_id_first/second`, `qi`, `num_fedges`, `length_2d_px`, `nature_flags` array, `p2d_start/end`, `p3d_start/end` |
+
+The cusp and intersection events use the difference in
+`ViewVertices().size()` before vs. after each call as the count of
+added vertices. This is approximate but stable across runs.
+
+The per-ViewEdge `length_2d_px` is computed by walking from `fedgeA()`
+to `fedgeB()` via `nextEdge()` and summing the 2D Euclidean distance
+between successive `SVertex::getProjected{X,Y}()` pairs. Same as how
+the standalone PDF emitter computes its polyline lengths — so the
+two sides are computing comparable values.
+
+### Verification (Stage 5, smoke run on cube111)
+
+Output of `LC_ALL=C jq` over `/tmp/fslog_stage5/viewmap.jsonl`:
+
+| Event | Counters |
+|---|---|
+| `config` | `visibility_algo="ray_casting"`, `epsilon=1e-6`, `scene_num_faces=12`, `enable_qi=true` |
+| `visibility_done` | `num_view_edges_total=12`, `num_view_edges_qi_0=4`, `num_view_edges_qi_1=6`, `num_view_edges_qi_2plus=2` |
+| `view_edge` × 12 | All 12 ViewEdges in full (12 < 50 → all exemplars). First edge: silhouette+crease, qi=0, length 309 px, from p3d (-1,-1,-4) to (1,-1,-4) (front-bottom of cube) |
+
+The QI distribution 4/6/2 for the cube matches geometric expectation:
+4 fully-visible silhouette edges (outline), 6 once-occluded back
+edges, 2 twice-occluded back-back edges from depth stacking.
+
+**Standalone mirror:** `freestyle-qt5/src/view_map/ViewMapBuilder.cpp`
+exists but only supports `ray_casting`, `ray_casting_fast`, and
+`ray_casting_very_fast`. The other four `visibility_algo` enum values
+that Blender supports are absent. The Stage 5 events emit the same
+`visibility_algo` field, so a Blender run with `ray_casting_adaptive_*`
+will produce values the standalone literally cannot. The diff harness
+treats this as a known structural delta (Tier 3 soft warning), not a
+parity failure.

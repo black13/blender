@@ -19,6 +19,11 @@
 #include "SphericalGrid.h"
 #include "ViewMapBuilder.h"
 
+#ifdef FREESTYLE_LOG_ENABLE
+#  include "../probe/FreestyleLog.h"
+#  include <cmath>
+#endif
+
 #include "../geometry/GeomUtils.h"
 #include "../geometry/GridHelpers.h"
 
@@ -1049,11 +1054,65 @@ ViewMap *ViewMapBuilder::BuildViewMap(WingedEdge &we,
   _currentFId = 0;
   _currentSVertexId = 0;
 
+#ifdef FREESTYLE_LOG_ENABLE
+  if (Freestyle::Log::enabled()) {
+    const char *algo_name = "unknown";
+    switch (iAlgo) {
+      case ray_casting:
+        algo_name = "ray_casting";
+        break;
+      case ray_casting_fast:
+        algo_name = "ray_casting_fast";
+        break;
+      case ray_casting_very_fast:
+        algo_name = "ray_casting_very_fast";
+        break;
+      case ray_casting_culled_adaptive_traditional:
+        algo_name = "ray_casting_culled_adaptive_traditional";
+        break;
+      case ray_casting_adaptive_traditional:
+        algo_name = "ray_casting_adaptive_traditional";
+        break;
+      case ray_casting_culled_adaptive_cumulative:
+        algo_name = "ray_casting_culled_adaptive_cumulative";
+        break;
+      case ray_casting_adaptive_cumulative:
+        algo_name = "ray_casting_adaptive_cumulative";
+        break;
+    }
+    Freestyle::Log::write("viewmap", "config",
+        [&](Freestyle::Log::JsonWriter &w) {
+          w.key_string("visibility_algo", algo_name);
+          w.key_double("epsilon", epsilon);
+          w.key_uint("scene_num_faces", sceneNumFaces);
+          w.key_bool("enable_qi", _EnableQI);
+        });
+  }
+#endif
+
   // Builds initial view edges
 #ifdef FREESTYLE_RAW_PROBE_TRACE
   cout << "probe: BuildViewMap -> computeInitialViewEdges" << endl;
 #endif
   computeInitialViewEdges(we);
+
+#ifdef FREESTYLE_LOG_ENABLE
+  if (Freestyle::Log::enabled()) {
+    Freestyle::Log::write("viewmap", "initial_view_edges",
+        [&](Freestyle::Log::JsonWriter &w) {
+          w.key_uint("num_view_edges",
+                     static_cast<uint64_t>(_ViewMap->ViewEdges().size()));
+          w.key_uint("num_view_vertices",
+                     static_cast<uint64_t>(_ViewMap->ViewVertices().size()));
+          w.key_uint("num_fedges",
+                     static_cast<uint64_t>(_ViewMap->FEdges().size()));
+          w.key_uint("num_svertices",
+                     static_cast<uint64_t>(_ViewMap->SVertices().size()));
+        });
+  }
+  const size_t fs_log_vverts_before_cusps =
+      Freestyle::Log::enabled() ? _ViewMap->ViewVertices().size() : 0u;
+#endif
 
   // Detects cusps
 #ifdef FREESTYLE_RAW_PROBE_TRACE
@@ -1061,17 +1120,171 @@ ViewMap *ViewMapBuilder::BuildViewMap(WingedEdge &we,
 #endif
   computeCusps(_ViewMap);
 
+#ifdef FREESTYLE_LOG_ENABLE
+  if (Freestyle::Log::enabled()) {
+    const size_t after = _ViewMap->ViewVertices().size();
+    const uint64_t added = (after >= fs_log_vverts_before_cusps) ?
+                               (after - fs_log_vverts_before_cusps) :
+                               0u;
+    Freestyle::Log::write("viewmap", "cusps",
+        [&](Freestyle::Log::JsonWriter &w) {
+          w.key_uint("num_cusps_added", added);
+          w.key_uint("num_view_vertices_after",
+                     static_cast<uint64_t>(after));
+        });
+  }
+  const size_t fs_log_vverts_before_isects =
+      Freestyle::Log::enabled() ? _ViewMap->ViewVertices().size() : 0u;
+#endif
+
   // Compute intersections
 #ifdef FREESTYLE_RAW_PROBE_TRACE
   cout << "probe: BuildViewMap -> ComputeIntersections" << endl;
 #endif
   ComputeIntersections(_ViewMap, sweep_line, epsilon);
 
+#ifdef FREESTYLE_LOG_ENABLE
+  if (Freestyle::Log::enabled()) {
+    const size_t after = _ViewMap->ViewVertices().size();
+    const uint64_t added = (after >= fs_log_vverts_before_isects) ?
+                               (after - fs_log_vverts_before_isects) :
+                               0u;
+    Freestyle::Log::write("viewmap", "intersections",
+        [&](Freestyle::Log::JsonWriter &w) {
+          w.key_uint("num_intersections_added", added);
+          w.key_uint("num_view_vertices_after",
+                     static_cast<uint64_t>(after));
+        });
+  }
+#endif
+
   // Compute visibility
 #ifdef FREESTYLE_RAW_PROBE_TRACE
   cout << "probe: BuildViewMap -> ComputeEdgesVisibility" << endl;
 #endif
   ComputeEdgesVisibility(_ViewMap, we, bbox, sceneNumFaces, iAlgo, epsilon);
+
+#ifdef FREESTYLE_LOG_ENABLE
+  if (Freestyle::Log::enabled()) {
+    /* QI distribution and visible count. */
+    uint64_t qi0 = 0, qi1 = 0, qi2plus = 0, qi_total = 0;
+    for (ViewEdge *ve : _ViewMap->ViewEdges()) {
+      const int q = ve->qi();
+      if (q == 0) {
+        ++qi0;
+      }
+      else if (q == 1) {
+        ++qi1;
+      }
+      else {
+        ++qi2plus;
+      }
+      ++qi_total;
+    }
+    Freestyle::Log::write("viewmap", "visibility_done",
+        [&](Freestyle::Log::JsonWriter &w) {
+          w.key_uint("num_view_edges_total", qi_total);
+          w.key_uint("num_view_edges_qi_0", qi0);
+          w.key_uint("num_view_edges_qi_1", qi1);
+          w.key_uint("num_view_edges_qi_2plus", qi2plus);
+        });
+
+    /* Per-ViewEdge exemplars: first 50 in full. */
+    constexpr size_t kFs5Exemplars = 50;
+    size_t emitted = 0;
+    for (ViewEdge *ve : _ViewMap->ViewEdges()) {
+      if (emitted >= kFs5Exemplars) {
+        break;
+      }
+      FEdge *fa = ve->fedgeA();
+      FEdge *fb = ve->fedgeB();
+      const Nature::EdgeNature nat = ve->getNature();
+
+      /* Walk fedges to count and to compute 2D length. */
+      uint64_t num_fedges = 0;
+      double length_2d = 0.0;
+      FEdge *cur = fa;
+      while (cur != nullptr) {
+        ++num_fedges;
+        SVertex *sa = cur->vertexA();
+        SVertex *sb = cur->vertexB();
+        if (sa && sb) {
+          const double dx = sb->getProjectedX() - sa->getProjectedX();
+          const double dy = sb->getProjectedY() - sa->getProjectedY();
+          length_2d += std::sqrt(dx * dx + dy * dy);
+        }
+        if (cur == fb) {
+          break;
+        }
+        cur = cur->nextEdge();
+      }
+
+      const int qi = ve->qi();
+      const int eid = ve->getId().getFirst();
+      const int eid2 = ve->getId().getSecond();
+      double p2d_start[2] = {0.0, 0.0};
+      double p2d_end[2] = {0.0, 0.0};
+      double p3d_start[3] = {0.0, 0.0, 0.0};
+      double p3d_end[3] = {0.0, 0.0, 0.0};
+      if (fa && fa->vertexA()) {
+        SVertex *s = fa->vertexA();
+        p2d_start[0] = s->getProjectedX();
+        p2d_start[1] = s->getProjectedY();
+        p3d_start[0] = s->getX();
+        p3d_start[1] = s->getY();
+        p3d_start[2] = s->getZ();
+      }
+      if (fb && fb->vertexB()) {
+        SVertex *s = fb->vertexB();
+        p2d_end[0] = s->getProjectedX();
+        p2d_end[1] = s->getProjectedY();
+        p3d_end[0] = s->getX();
+        p3d_end[1] = s->getY();
+        p3d_end[2] = s->getZ();
+      }
+
+      Freestyle::Log::write("viewmap", "view_edge",
+          [&](Freestyle::Log::JsonWriter &w) {
+            w.key_int("view_edge_id_first", eid);
+            w.key_int("view_edge_id_second", eid2);
+            w.key_int("qi", qi);
+            w.key_uint("num_fedges", num_fedges);
+            w.key_double("length_2d_px", length_2d);
+            w.begin_array("nature_flags");
+            if (nat & Nature::SILHOUETTE) {
+              w.elem_string("silhouette");
+            }
+            if (nat & Nature::BORDER) {
+              w.elem_string("border");
+            }
+            if (nat & Nature::CREASE) {
+              w.elem_string("crease");
+            }
+            if (nat & Nature::RIDGE) {
+              w.elem_string("ridge");
+            }
+            if (nat & Nature::VALLEY) {
+              w.elem_string("valley");
+            }
+            if (nat & Nature::SUGGESTIVE_CONTOUR) {
+              w.elem_string("suggestive_contour");
+            }
+            if (nat & Nature::MATERIAL_BOUNDARY) {
+              w.elem_string("material_boundary");
+            }
+            if (nat & Nature::EDGE_MARK) {
+              w.elem_string("edge_mark");
+            }
+            w.end_array();
+            w.key_double_array("p2d_start", p2d_start, 2);
+            w.key_double_array("p2d_end", p2d_end, 2);
+            w.key_double_array("p3d_start", p3d_start, 3);
+            w.key_double_array("p3d_end", p3d_end, 3);
+          });
+      ++emitted;
+    }
+  }
+#endif
 
   return _ViewMap;
 }
