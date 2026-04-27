@@ -18,6 +18,10 @@
 
 #include "BKE_global.h"
 
+#ifdef FREESTYLE_LOG_ENABLE
+#  include "../probe/FreestyleLog.h"
+#endif
+
 namespace Freestyle {
 
 Operators::I1DContainer Operators::_current_view_edges_set;
@@ -1271,6 +1275,17 @@ int Operators::create(UnaryPredicate1D &pred, vector<StrokeShader *> shaders)
     cerr << "Warning: current set empty" << endl;
     return 0;
   }
+#ifdef FREESTYLE_LOG_ENABLE
+  if (Freestyle::Log::enabled()) {
+    Freestyle::Log::write("chain", "create_input",
+        [&](Freestyle::Log::JsonWriter &w) {
+          w.key_uint("num_input_view_edges",
+                     static_cast<uint64_t>(_current_set->size()));
+          w.key_uint("num_shaders",
+                     static_cast<uint64_t>(shaders.size()));
+        });
+  }
+#endif
   StrokesContainer new_strokes_set;
   for (Operators::I1DContainer::iterator it = _current_set->begin(); it != _current_set->end();
        ++it) {
@@ -1291,6 +1306,73 @@ int Operators::create(UnaryPredicate1D &pred, vector<StrokeShader *> shaders)
       new_strokes_set.push_back(stroke);
     }
   }
+
+#ifdef FREESTYLE_LOG_ENABLE
+  if (Freestyle::Log::enabled()) {
+    constexpr size_t kFs6Exemplars = 20;
+    size_t emitted = 0;
+    double total_length = 0.0;
+    double max_length = 0.0;
+    for (Stroke *s : new_strokes_set) {
+      const double len = static_cast<double>(s->getLength2D());
+      total_length += len;
+      if (len > max_length) {
+        max_length = len;
+      }
+      if (emitted < kFs6Exemplars) {
+        const Id sid = s->getId();
+        const int num_v = static_cast<int>(s->strokeVerticesSize());
+        const Nature::EdgeNature nat = s->getMediumType();
+        Freestyle::Log::write("chain", "stroke_emitted",
+            [&](Freestyle::Log::JsonWriter &w) {
+              w.key_int("stroke_id_first", sid.getFirst());
+              w.key_int("stroke_id_second", sid.getSecond());
+              w.key_int("num_vertices", num_v);
+              w.key_double("length_2d", len);
+              w.begin_array("nature_flags");
+              if (nat & Nature::SILHOUETTE) {
+                w.elem_string("silhouette");
+              }
+              if (nat & Nature::BORDER) {
+                w.elem_string("border");
+              }
+              if (nat & Nature::CREASE) {
+                w.elem_string("crease");
+              }
+              if (nat & Nature::RIDGE) {
+                w.elem_string("ridge");
+              }
+              if (nat & Nature::VALLEY) {
+                w.elem_string("valley");
+              }
+              if (nat & Nature::SUGGESTIVE_CONTOUR) {
+                w.elem_string("suggestive_contour");
+              }
+              if (nat & Nature::MATERIAL_BOUNDARY) {
+                w.elem_string("material_boundary");
+              }
+              if (nat & Nature::EDGE_MARK) {
+                w.elem_string("edge_mark");
+              }
+              w.end_array();
+            });
+        ++emitted;
+      }
+    }
+    const uint64_t n_in = static_cast<uint64_t>(_current_set->size());
+    const uint64_t n_out = static_cast<uint64_t>(new_strokes_set.size());
+    const double mean_length =
+        (n_out > 0) ? (total_length / static_cast<double>(n_out)) : 0.0;
+    Freestyle::Log::write("chain", "summary",
+        [&](Freestyle::Log::JsonWriter &w) {
+          w.key_uint("num_input_view_edges", n_in);
+          w.key_uint("num_output_strokes", n_out);
+          w.key_double("total_stroke_length_2d", total_length);
+          w.key_double("mean_stroke_length", mean_length);
+          w.key_double("max_stroke_length", max_length);
+        });
+  }
+#endif
 
   for (StrokesContainer::iterator it = new_strokes_set.begin(); it != new_strokes_set.end(); ++it)
   {

@@ -369,3 +369,46 @@ that Blender supports are absent. The Stage 5 events emit the same
 will produce values the standalone literally cannot. The diff harness
 treats this as a known structural delta (Tier 3 soft warning), not a
 parity failure.
+
+## Stage 6 — Chain / stroke instrumentation
+
+### `source/blender/freestyle/intern/stroke/Canvas.cpp`
+
+One event in `Canvas::Draw`:
+
+| Event | Tier | Purpose |
+|---|---|---|
+| `chain.canvas_draw_begin` | — | Once at the entry of `Canvas::Draw`. Records `num_style_modules`, the count of registered style modules. Marks the boundary between view-map construction and stroke production. |
+
+### `source/blender/freestyle/intern/stroke/Operators.cpp`
+
+Three events around `Operators::create`:
+
+| Event | Tier | Purpose |
+|---|---|---|
+| `chain.create_input` | — | At entry of `create()`. Records `num_input_view_edges` (size of `_current_set`) and `num_shaders` |
+| `chain.stroke_emitted` | **Tier 3** | First 20 produced strokes in full: `stroke_id_first/second`, `num_vertices`, `length_2d`, `nature_flags` array |
+| `chain.summary` | **Tier 3** | At end of `create()`'s success path. `num_input_view_edges`, `num_output_strokes`, `total_stroke_length_2d`, `mean_stroke_length`, `max_stroke_length` |
+
+The plan also listed `chain.bidirectional_input` for the
+`bidirectionalChain` family. That family has three overloads with
+subtly different semantics; instrumenting all three would add code
+mass without helping the Tier 3 soft-warning use case. Skipped for
+now; can be added if a specific diff scenario needs it.
+
+### Why these events are inert today
+
+`Operators.cpp` and `Canvas.cpp` are compiled into `bf_freestyle`, not
+into `freestyle_raw_probe`. With `WITH_FREESTYLE_LOG=OFF` (the only
+configuration in which `bf_freestyle` builds today), the
+`#ifdef FREESTYLE_LOG_ENABLE` blocks are stripped at preprocessing.
+The events become live once Stage 8 promotes the `FreestyleLog`
+primitive into `bf_freestyle` and turns `WITH_FREESTYLE_LOG=ON` for
+the full Blender app.
+
+**Standalone mirror:** the standalone has no chaining/stroke policy
+yet; `Operators::create` exists but is unused by the probe path. When
+the standalone gets a basic stroke layer (planned future work), the
+same Stage 6 events should be emitted there. Until then, the diff
+harness will report `chain.summary.num_output_strokes` as N/A on the
+standalone side — which is the correct Tier 3 soft-warning behavior.

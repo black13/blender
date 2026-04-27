@@ -22,6 +22,10 @@
 
 #include "../view_map/SteerableViewMap.h"
 
+#ifdef FREESTYLE_LOG_ENABLE
+#  include "../probe/FreestyleLog.h"
+#endif
+
 #include "BLI_sys_types.h"
 
 #include "BKE_global.h"
@@ -88,6 +92,15 @@ void Canvas::Draw()
   if (_StyleModules.empty()) {
     return;
   }
+#ifdef FREESTYLE_LOG_ENABLE
+  if (Freestyle::Log::enabled()) {
+    Freestyle::Log::write("chain", "canvas_draw_begin",
+        [&](Freestyle::Log::JsonWriter &w) {
+          w.key_uint("num_style_modules",
+                     static_cast<uint64_t>(_StyleModules.size()));
+        });
+  }
+#endif
   preDraw();
   TimeStamp *timestamp = TimeStamp::instance();
 
