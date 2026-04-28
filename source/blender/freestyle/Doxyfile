@@ -1,0 +1,44 @@
+# Doxyfile for a single HTML page with all C++ code (no LaTeX, no man, no RTF)
+
+#---------------------------------------------------------------------------
+# Project settings
+#---------------------------------------------------------------------------
+PROJECT_NAME           = "All C++ Code"
+OUTPUT_DIRECTORY       = ./single_html_output
+GENERATE_SINGLEHTML    = YES               # One HTML file containing everything
+
+#---------------------------------------------------------------------------
+# Input (change INPUT to your source directory)
+#---------------------------------------------------------------------------
+INPUT                  = .                 # Use "." for current dir, or "./src"
+RECURSIVE              = YES               # Include subdirectories
+FILE_PATTERNS          = *.cpp *.cxx *.cc *.c++ *.h *.hpp *.hh *.hxx *.inl
+EXTRACT_ALL            = YES               # Include all code, even undocumented
+
+#---------------------------------------------------------------------------
+# Source browsing (show full code inline)
+#---------------------------------------------------------------------------
+SOURCE_BROWSER         = YES               # Cross‑reference source code
+INLINE_SOURCES         = YES               # Show function bodies in class/file docs
+VERBATIM_HEADERS       = YES               # Display entire file content
+
+#---------------------------------------------------------------------------
+# Disable everything except HTML
+#---------------------------------------------------------------------------
+GENERATE_HTML          = YES               # Required for single HTML
+GENERATE_LATEX         = NO                # No LaTeX output
+GENERATE_RTF           = NO                # No RTF output
+GENERATE_MAN           = NO                # No man pages
+GENERATE_DOCBOOK       = NO                # No DocBook
+GENERATE_XML           = NO                # No XML
+GENERATE_AUTOGEN_DEF   = NO                # No Autogen def files
+GENERATE_PERLMOD       = NO                # No Perl module
+GENERATE_QHP           = NO                # No Qt Help
+GENERATE_ECLIPSEHELP   = NO                # No Eclipse help
+
+#---------------------------------------------------------------------------
+# HTML options (single page)
+#---------------------------------------------------------------------------
+HTML_OUTPUT            = .                 # Place index.html directly in the output dir
+DISABLE_INDEX          = NO                # Keep table of contents inside the page
+GENERATE_TREEVIEW      = NO                # Not needed for single HTML

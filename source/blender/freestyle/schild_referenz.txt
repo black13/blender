@@ -1,0 +1,122 @@
+======================================================================
+ A1 SCHILD-FARBCODE  —  K100–K104 auf einen Blick
+======================================================================
+
+┌────────┬─────────────┬──────────────────────────────────┐
+│ FARBE  │ BEDEUTUNG   │ BEISPIELE                        │
+├────────┼─────────────┼──────────────────────────────────┤
+│ ROT    │ Verbot / NEIN│ Rauchen verboten, Einfahrt frei │
+│ 🔴     │             │ halten, STOP, Feuerlöscher       │
+│        │             │                                  │
+│ GRÜN   │ Erlaubt / JA│ Notausgang, freier Platz,       │
+│ 🟢     │             │ Apotheke-Kreuz, Recycling        │
+│        │             │                                  │
+│ GELB   │ Warnung /   │ Baustelle, rutschig,             │
+│ 🟡     │ VORSICHT    │ Stufe, Achtung Hund              │
+│        │             │                                  │
+│ BLAU   │ Information /│ BAHNHOF ←, PARKPLATZ,           │
+│ 🔵     │ HINWEIS     │ Toilette, Wartesaal              │
+│        │             │                                  │
+│ WEISS  │ neutral /   │ ZIMMERNUMMERN, Namensschilder,  │
+│ ⬜     │ Benennung   │ Preisschilder                    │
+└────────┴─────────────┴──────────────────────────────────┘
+
+======================================================================
+ KB-SCHNELLZUGRIFF: Schilder & Aufschriften (Rezeption schriftlich)
+======================================================================
+
+K084  ▶ einzelne Wörter + sehr einfache Sätze in alltäglichen Texten
+        TRIGGER: "Alltagstext, einfache Wörter"
+
+K085  ▶ Thema identifizieren, wenn illustriert + Internationalismen
+        TRIGGER: "Bild + Internationalismus = Thema erkannt"
+
+K086  ▶ wiederholtes Lesen möglich → Textteile verstehen
+        TRIGGER: "nochmal lesen hilft"
+
+K087  ▶ Namen, Zahlen, Preise, Zeitangaben im vertrauten Kontext
+        TRIGGER: "Zahlen + Namen in bekanntem Zusammenhang"
+
+K092  ▶ listenartige Darstellungen + visuelle Elemente
+        TRIGGER: "Liste + Bilder = Inhalt erfassbar"
+
+K100  ▶ Aufschriften mit Logos oder Farben → Bedeutung erkennen
+        TRIGGER: "Farbe + Logo = verstanden OHNE lesen"
+
+K101  ▶ Orientierungsschilder: BAHNHOF, PARKPLATZ, AUSGANG
+        TRIGGER: "Richtungsschild auf der Straße"
+
+K102  ▶ Informationstafeln im Kaufhaus: SPORTARTIKEL, LEBENSMITTEL
+        TRIGGER: "Stockwerk + Abteilung im Geschäft"
+
+K103  ▶ Verbotsschilder: RAUCHEN VERBOTEN
+        TRIGGER: "rot + durchgestrichen = Verbot"
+
+K104  ▶ schriftliche Anleitungen + Illustrationen = verstehbar
+        TRIGGER: "Bild-Anleitung, Schritt-für-Schritt"
+
+======================================================================
+ ALLTAGSSITUATIONEN — WO DIE SCHILDER AUFTAUCHEN
+======================================================================
+
+BAHNHOF    → K101 (Wegweiser), K087 (Abfahrtszeiten), K095 (Fahrplan)
+            Wörter: Gleis, Abfahrt, Ankunft, Verspätung, Schalter
+
+STRASSE    → K101 (Straßenschilder), K103 (Verkehrsschilder)
+            Wörter: links, rechts, geradeaus, Ecke, Ampel, Kreuzung
+
+GESCHÄFT   → K102 (Stockwerk/Abteilung), K035 (Einkaufen), K034 (Preis)
+            Wörter: Kasse, Angebot, Größe, Umkleidekabine, geöffnet
+
+RESTAURANT → K100 (Toilettenschilder), K029 (Brot bitten), K161
+            Wörter: Speisekarte, Rechnung, Trinkgeld, reserviert
+
+ARZTPRAXIS → K104 (Medikament-Anleitung), K106 (Einnahme)
+            Wörter: Sprechstunde, Rezept, Wartezimmer, Notfall
+
+AMT        → K103 (Wartenummer), K044 (Formular), K013 (verabschieden)
+            Wörter: Antrag, Schalter, Öffnungszeiten, Unterschrift
+
+HOTEL      → K045 (Anmeldeformular), K028 (Rezeption = Pass), K176
+            Wörter: Rezeption, Frühstück, Zimmernummer, Ankunft
+
+KURS       → K015 (Vorstellungsrunde), K077 (Buch aufschlagen), K139
+            Wörter: Kursraum, Tafel, Pause, Übung, Hausaufgabe
+
+======================================================================
+ DEIN SCHILD-SPRECHEN: Vom Sehen zum Sagen
+======================================================================
+
+SEHEN:  rotes Schild + Zigarette + durchgestrichen
+        → K103 aktiviert
+
+DENKEN: "Ah, das heißt: HIER NICHT RAUCHEN"
+
+SAGEN:  "Entschuldigung, darf man hier rauchen?"
+        ODER: "Rauchen verboten. Draußen bitte."
+        → K038 (bei Unklarheit nachfragen)
+
+SEHEN:  grünes Schild + Mann läuft + Pfeil
+        → K101 aktiviert
+
+DENKEN: "NOTAUSGANG — da muss ich hin"
+
+SAGEN:  "Der Ausgang ist da vorne rechts."
+        → K079 (Weg erklären / verstehen)
+
+======================================================================
+ GESTERN DEINE SZENE AM FLUGHAFEN
+======================================================================
+
+Du heute zurückblickend:
+  Flugzeug → Kellnerin → "Rechnung?" (du: "was?")
+  → KB: K002 (Missverständnis möglich)
+         K028 (Rezeption/Pass — gleiches Muster)
+         K038 (hättest nachfragen können)
+
+  Dann Taxi-Ansage:
+  "Taxis stehen an der Ecke da unten"
+  → Du hast TAXI + ECKE + UNTEN verstanden = K060 ✅
+  → Den Rest nicht = normal A1, KEIN Fehler
+
+======================================================================
