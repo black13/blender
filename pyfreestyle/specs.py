@@ -8,6 +8,7 @@ from .camera import Camera, ProjectionMode
 from .mesh import Mesh
 from .shapes import cylinder, extrude_polygon, hollow_prism, regular_ngon, regular_prism
 from .stl import load_stl
+from .winged_edge import WingedEdge, build_winged_edge
 
 
 @dataclass(frozen=True)
@@ -57,6 +58,14 @@ class SceneSource:
             return load_stl(path, weld_tolerance=weld_tolerance)
 
         raise ValueError(f"unsupported scene source kind: {self.kind}")
+
+    def build_winged_edge(self, *, name: str = "main") -> WingedEdge:
+        """Build a WingedEdge structure from this scene source.
+
+        This mirrors the original Freestyle pipeline where scene geometry
+        passes through a winged-edge builder before feature classification.
+        """
+        return build_winged_edge(self.build_mesh(), name=name)
 
 
 @dataclass(frozen=True)

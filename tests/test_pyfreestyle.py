@@ -11,9 +11,15 @@ from pyfreestyle import (
     PipelineSpec,
     PyFreestyleKit,
     SceneSource,
+    WEdge,
+    WFace,
+    WingedEdge,
+    WShape,
+    WVertex,
     chain_feature_edges,
     chains_to_pdf_bytes,
     classify_feature_edges,
+    classify_feature_edges_we,
     cylinder,
     default_camera,
     describe_mesh,
@@ -27,6 +33,7 @@ from pyfreestyle import (
     regular_ngon,
     starter_kit,
     build_walkthrough_report,
+    build_winged_edge,
     verification_cases,
     write_walkthrough,
 )
@@ -498,3 +505,321 @@ def test_cli_walkthrough_case_writes_directory(tmp_path):
     assert exit_code == 0
     assert (output_dir / "report.txt").exists()
     assert (output_dir / "silhouette.pdf").exists()
+
+
+# ---------------------------------------------------------------------------
+# Winged-edge tests
+# ---------------------------------------------------------------------------
+
+def test_build_winged_edge_from_plane():
+    mesh = make_plane()
+    we = build_winged_edge(mesh)
+
+    assert isinstance(we, WingedEdge)
+    assert we.total_vertices == 4
+    assert we.total_edges == 4
+    assert we.total_faces == 1
+    assert len(we.shapes) == 1
+
+    shape = we.shape
+    assert shape.name == "main"
+    assert shape.id == 0
+
+
+def test_winged_edge_shape_vertex_properties():
+    we = build_winged_edge(make_plane())
+
+    v0 = we.shape.vertex(0)
+    assert v0.id == 0
+    assert v0.position == (-1.0, -1.0, 0.0)
+    assert v0.normal is not None
+    assert len(v0.edge_ids) == 2
+    assert v0.is_smooth is True
+    assert v0.smooth == v0.is_smooth
+    assert v0.vertex == v0.position
+
+
+def test_winged_edge_wedge_properties():
+    we = build_winged_edge(make_plane())
+
+    plane_edges = we.shape.edges
+    assert len(plane_edges) == 4
+
+    for wedge in plane_edges:
+        assert isinstance(wedge.vertex_ids, tuple)
+        assert len(wedge.vertex_ids) == 2
+        assert wedge.key is not None
+        # Single-face plane: all edges are border
+        assert wedge.is_border is True
+        assert len(wedge.adjacent_face_ids) == 1
+        assert wedge.face_right is not None or wedge.face_left is not None
+        # other_vertex / next_vertex
+        other = wedge.other_vertex(wedge.vertex_a)
+        assert other == wedge.vertex_b
+        assert wedge.next_vertex(wedge.vertex_a) == wedge.vertex_b
+
+
+def test_winged_edge_wface_properties():
+    we = build_winged_edge(make_plane())
+
+    face = we.shape.faces[0]
+    assert face.id == 0
+    assert face.vertex_count == 4
+    assert face.is_triangle is False
+    assert len(face.vertex_ids) == 4
+    assert len(face.edge_ids) == 4
+    assert face.normal is not None
+    assert len(face.vertex_normals) == 4
+    assert face.center is not None
+    assert face.material_index == 0
+    assert face.marked is False
+
+
+def test_winged_edge_interior_cube_faces_per_edge():
+    cube_mesh = make_cube()
+    we = build_winged_edge(cube_mesh)
+
+    assert we.total_vertices == 8
+    assert we.total_edges == 12
+    assert we.total_faces == 6
+
+    interior_count = sum(1 for e in we.shape.edges if not e.is_border)
+    assert interior_count == 12
+
+
+def test_winged_edge_single_triangle_is_all_border():
+    tri = regular_ngon(3)
+    we = build_winged_edge(tri)
+
+    assert we.total_edges == 3
+    assert all(e.is_border for e in we.shape.edges)
+    assert all(len(e.adjacent_face_ids) == 1 for e in we.shape.edges)
+
+
+def test_winged_edge_marked_edges_preserved():
+    mesh = make_cube(edge_marks=((4, 5),))
+    we = build_winged_edge(mesh)
+
+    marked = [e for e in we.shape.edges if e.marked]
+    assert len(marked) == 1
+    assert marked[0].vertex_ids == (4, 5)
+
+
+def test_winged_edge_dihedral_angle():
+    mesh = make_cube()
+    we = build_winged_edge(mesh)
+
+    for wedge in we.shape.edges:
+        angle = we.shape.edge_dihedral_angle(wedge.id)
+        assert angle is not None
+        # Cube faces meet at 90 degrees
+        assert 85.0 < angle < 95.0
+
+
+def test_winged_edge_face_front_facing():
+    mesh = make_cube()
+    camera = make_front_camera()
+    we = build_winged_edge(mesh)
+
+    shape = we.shape
+    # From (0, 0, 5), only the face at z=1 (front face) is front-facing.
+    # The perspective view direction varies per face center, so side/top/rear
+    # faces have normals that point away from the camera viewpoint.
+    front_faces = [
+        face
+        for face in shape.faces
+        if shape.face_front_facing(face.id, camera.view_direction_at(face.center))
+    ]
+    assert len(front_faces) == 1
+    assert front_faces[0].normal == (0.0, 0.0, 1.0)
+
+
+def test_winged_edge_border_eight():
+    # A single ngon face has all border edges
+    for sides in (3, 4, 6):
+        mesh = regular_ngon(sides)
+        we = build_winged_edge(mesh)
+        assert we.total_edges == sides
+        assert all(e.is_border for e in we.shape.edges)
+
+
+def test_winged_edge_vertices_of_edge_and_faces_of_edge():
+    mesh = make_cube()
+    we = build_winged_edge(mesh)
+
+    e0 = we.shape.edges[0]
+    vpair = we.shape.vertices_of_edge(e0.id)
+    assert len(vpair) == 2
+    assert vpair[0].id == e0.vertex_a
+    assert vpair[1].id == e0.vertex_b
+
+    fpair = we.shape.faces_of_edge(e0.id)
+    assert len(fpair) == 2  # cube: every edge has 2 faces
+
+
+def test_winged_edge_incident_edges():
+    mesh = make_cube()
+    we = build_winged_edge(mesh)
+
+    for v in we.shape.vertices:
+        incidents = we.shape.incident_edges(v.id)
+        # In a cube every vertex has exactly 3 incident edges
+        assert len(incidents) == 3
+        assert all(isinstance(e, WEdge) for e in incidents)
+
+
+def test_winged_edge_incident_faces():
+    mesh = make_cube()
+    we = build_winged_edge(mesh)
+
+    for v in we.shape.vertices:
+        face_ids = we.shape.incident_faces(v.id)
+        # In a cube every vertex touches 3 faces
+        assert len(face_ids) == 3
+
+    # Single-face plane: all 4 vertices touch the same 1 face
+    we_plane = build_winged_edge(make_plane())
+    for v in we_plane.shape.vertices:
+        face_ids = we_plane.shape.incident_faces(v.id)
+        assert len(face_ids) == 1
+
+
+def test_winged_edge_sharp_vertex_detection():
+    # A cube has sharp vertices (normals differ by 90°)
+    mesh = make_cube()
+    we = build_winged_edge(mesh)
+
+    for v in we.shape.vertices:
+        # Cube corners are sharp
+        assert v.is_smooth is False
+
+    # A single triangle is smooth
+    we_tri = build_winged_edge(regular_ngon(3))
+    for v in we_tri.shape.vertices:
+        assert v.is_smooth is True
+
+
+def test_winged_edge_total_properties():
+    mesh = make_cube()
+    we = build_winged_edge(mesh)
+
+    assert we.total_vertices == len(mesh.vertices)
+    assert we.total_edges == len(mesh.edges)
+    assert we.total_faces == len(mesh.faces)
+
+    # shape property on single-shape
+    assert isinstance(we.shape, WShape)
+
+    # shape on multi-shape raises ValueError
+    we2 = WingedEdge(shapes=(we.shape, we.shape))
+    with pytest.raises(ValueError):
+        _ = we2.shape
+
+
+def test_winged_edge_feature_classification_matches_mesh():
+    """classify_feature_edges_we on a WingedEdge must match classify_feature_edges
+    on the original Mesh for the same camera and parameters."""
+
+    mesh = make_cube()
+    camera = make_front_camera()
+    we = build_winged_edge(mesh)
+
+    for include_border in (True, False):
+        for include_silhouette in (True, False):
+            for include_crease in (True, False):
+                mesh_features = classify_feature_edges(
+                    mesh,
+                    camera,
+                    crease_angle_degrees=30.0,
+                    include_border=include_border,
+                    include_silhouette=include_silhouette,
+                    include_crease=include_crease,
+                    include_edge_mark=False,
+                )
+                we_features = classify_feature_edges_we(
+                    we,
+                    camera,
+                    crease_angle_degrees=30.0,
+                    include_border=include_border,
+                    include_silhouette=include_silhouette,
+                    include_crease=include_crease,
+                    include_edge_mark=False,
+                )
+
+                assert len(mesh_features) == len(we_features)
+                mesh_kinds = {frozenset(f.key): f.kinds for f in mesh_features}
+                we_kinds = {frozenset(f.key): f.kinds for f in we_features}
+                assert mesh_kinds == we_kinds
+
+
+def test_winged_edge_from_prism():
+    mesh = regular_ngon(6)
+    prism = extrude_polygon(
+        tuple((mesh.vertices[i][0], mesh.vertices[i][1]) for i in range(6)),
+        height=2.0,
+    )
+    we = build_winged_edge(prism)
+
+    assert we.total_vertices == 12
+    # 6 top + 6 bottom + 12 side = 24 edges on an extruded hexagon with 4-sided side faces
+    # Actually: 6 edges for top cap, 6 for bottom cap, 6*2 edges on side faces (quad faces: 4 edges each, but edges are shared)
+    # The correct edge count: top cap 6 + bottom cap 6 + 6 side edges shared = should be 18
+    # Wait, 6 side faces = 6 edges at top, 6 at bottom, 6 vertical = 18 edges total? No...
+    # 6 top edges, 6 bottom edges, 6 vertical edges between top and bottom = 18 total
+    assert we.total_edges == 18
+    assert we.total_faces == 8  # top + bottom + 6 side faces
+
+
+def test_winged_edge_from_hollow_prism():
+    mesh = hollow_prism(4, outer_radius=1.0, inner_radius=0.45, height=2.0)
+    we = build_winged_edge(mesh)
+
+    assert we.total_vertices == 16
+    assert we.total_edges == 32
+    assert we.total_faces == 16
+
+    # Every edge should be interior (hollow prism has no border edges)
+    assert all(not e.is_border for e in we.shape.edges)
+    assert all(len(e.adjacent_face_ids) == 2 for e in we.shape.edges)
+
+
+def test_winged_edge_scene_source_build():
+    source = SceneSource("regular_prism", {"sides": 6, "height": 2.0})
+    we = source.build_winged_edge(name="test_prism")
+
+    assert we.shape.name == "test_prism"
+    assert we.total_vertices == 12
+    assert we.total_edges == 18
+    assert we.total_faces == 8
+
+
+def test_winged_edge_vertex_normal_computation():
+    mesh = make_cube()
+    we = build_winged_edge(mesh)
+
+    for v in we.shape.vertices:
+        assert v.normal is not None
+        assert len(v.normal) == 3
+        # Normal should be non-zero
+        assert any(abs(c) > 0.01 for c in v.normal)
+
+
+def test_winged_edge_face_vertex_normals():
+    mesh = make_cube()
+    we = build_winged_edge(mesh)
+
+    for face in we.shape.faces:
+        assert len(face.vertex_normals) == face.vertex_count
+        for vn in face.vertex_normals:
+            assert len(vn) == 3
+
+
+def test_winged_edge_build_vertex_to_faces():
+    mesh = make_cube()
+    we = build_winged_edge(mesh)
+
+    vf = we.shape.build_vertex_to_faces()
+    assert len(vf) == 8
+
+    for v in we.shape.vertices:
+        assert len(vf[v.id]) == 3  # cube: each vertex touches 3 faces

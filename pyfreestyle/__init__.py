@@ -8,7 +8,7 @@ from .curvature import (
     estimate_principal_curvatures,
     radial_curvature,
 )
-from .features import FeatureEdge, classify_feature_edges
+from .features import FeatureEdge, classify_feature_edges, classify_feature_edges_we
 from .kit import PyFreestyleKit, starter_kit
 from .mesh import Mesh
 from .pdf import chains_to_pdf_bytes, write_chains_pdf
@@ -18,6 +18,14 @@ from .specs import CameraSpec, ExpectedMeasurements, PipelineSpec, SceneSource
 from .stl import load_stl, mesh_from_stl_bytes
 from .verification import VerificationCase, verification_cases
 from .walkthrough import WalkthroughReport, build_walkthrough_report, write_walkthrough
+from .winged_edge import (
+    WEdge,
+    WFace,
+    WingedEdge,
+    WShape,
+    WVertex,
+    build_winged_edge,
+)
 
 __all__ = [
     "Camera",
@@ -32,9 +40,15 @@ __all__ = [
     "ProjectionMode",
     "PyFreestyleKit",
     "SceneSource",
+    "WEdge",
+    "WFace",
+    "WingedEdge",
+    "WShape",
+    "WVertex",
     "chain_feature_edges",
     "chains_to_pdf_bytes",
     "classify_feature_edges",
+    "classify_feature_edges_we",
     "cylinder",
     "default_camera",
     "describe_mesh",
@@ -51,6 +65,7 @@ __all__ = [
     "regular_prism",
     "VerificationCase",
     "WalkthroughReport",
+    "build_winged_edge",
     "build_walkthrough_report",
     "verification_cases",
     "write_chains_pdf",
