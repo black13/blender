@@ -1,0 +1,7 @@
+{
+  "python.defaultInterpreterPath": "/Users/jjosburn/.conda/envs/dick-und-jane-repl/bin/python3",
+  "python.testing.pytestEnabled": true,
+  "python.testing.pytestArgs": [
+    "tests"
+  ]
+}
