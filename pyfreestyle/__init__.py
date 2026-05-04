@@ -11,7 +11,7 @@ from .curvature import (
 from .features import FeatureEdge, classify_feature_edges, classify_feature_edges_we
 from .kit import PyFreestyleKit, starter_kit
 from .mesh import Mesh
-from .pdf import chains_to_pdf_bytes, write_chains_pdf
+from .pdf import LayerSpec, chains_to_pdf_bytes, chains_to_pdf_bytes_layered, write_chains_pdf, write_chains_pdf_layered
 from .session import ExtractionResult, default_camera, describe_mesh, extract_lines, orthographic_camera
 from .shapes import cylinder, extrude_polygon, hollow_prism, regular_ngon, regular_prism
 from .specs import CameraSpec, ExpectedMeasurements, PipelineSpec, SceneSource
@@ -34,6 +34,7 @@ __all__ = [
     "ExpectedMeasurements",
     "ExtractionResult",
     "FeatureEdge",
+    "LayerSpec",
     "Mesh",
     "PipelineSpec",
     "PrincipalCurvature",
@@ -47,6 +48,7 @@ __all__ = [
     "WVertex",
     "chain_feature_edges",
     "chains_to_pdf_bytes",
+    "chains_to_pdf_bytes_layered",
     "classify_feature_edges",
     "classify_feature_edges_we",
     "cylinder",
@@ -69,6 +71,7 @@ __all__ = [
     "build_walkthrough_report",
     "verification_cases",
     "write_chains_pdf",
+    "write_chains_pdf_layered",
     "write_walkthrough",
     "starter_kit",
 ]
