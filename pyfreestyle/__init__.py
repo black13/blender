@@ -13,7 +13,7 @@ from .kit import PyFreestyleKit, starter_kit
 from .mesh import Mesh
 from .pdf import chains_to_pdf_bytes, write_chains_pdf
 from .session import ExtractionResult, default_camera, describe_mesh, extract_lines, orthographic_camera
-from .shapes import cylinder, extrude_polygon, regular_ngon, regular_prism
+from .shapes import cylinder, extrude_polygon, hollow_prism, regular_ngon, regular_prism
 from .specs import CameraSpec, ExpectedMeasurements, PipelineSpec, SceneSource
 from .stl import load_stl, mesh_from_stl_bytes
 from .verification import VerificationCase, verification_cases
@@ -42,6 +42,7 @@ __all__ = [
     "estimate_principal_curvatures",
     "extract_lines",
     "extrude_polygon",
+    "hollow_prism",
     "load_stl",
     "mesh_from_stl_bytes",
     "orthographic_camera",

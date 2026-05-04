@@ -37,7 +37,7 @@ def main(argv: list[str] | None = None) -> int:
     output_dir = (
         Path(args.output_dir)
         if args.output_dir is not None
-        else Path("/private/tmp") / f"{args.case}_walk"
+        else ROOT / "output" / "pyfreestyle" / f"{args.case}_walk"
     )
 
     written = kit.walkthrough_case(
@@ -49,7 +49,17 @@ def main(argv: list[str] | None = None) -> int:
     )
 
     print(written)
-    for name in ("facet.pdf", "border.pdf", "silhouette.pdf", "crease.pdf", "all.pdf", "report.txt", "report.json"):
+    for name in (
+        "facet.pdf",
+        "border.pdf",
+        "silhouette.pdf",
+        "silhouette_outer.pdf",
+        "silhouette_interior.pdf",
+        "crease.pdf",
+        "all.pdf",
+        "report.txt",
+        "report.json",
+    ):
         print(written / name)
     return 0
 

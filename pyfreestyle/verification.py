@@ -159,4 +159,15 @@ def verification_cases() -> tuple[VerificationCase, ...]:
             pipeline_spec=low_face_pipeline,
             expected=ExpectedMeasurements(border_edges=0, silhouette_edges=8, crease_edges=24),
         ),
+        VerificationCase(
+            name="hollow_square_prism_front",
+            description="A hollow 4-sided prism with an inner silhouette loop.",
+            source=SceneSource(
+                "hollow_prism",
+                {"sides": 4, "outer_radius": 1.0, "inner_radius": 0.45, "height": 2.0},
+            ),
+            camera_spec=front_camera,
+            pipeline_spec=low_face_pipeline,
+            expected=ExpectedMeasurements(border_edges=0, silhouette_edges=8),
+        ),
     )

@@ -7,6 +7,8 @@ The goal is to produce a small directory for one case that contains:
 - `facet.pdf`
 - `border.pdf`
 - `silhouette.pdf`
+- `silhouette_outer.pdf`
+- `silhouette_interior.pdf`
 - `crease.pdf`
 - `all.pdf`
 - `report.txt`
@@ -27,10 +29,14 @@ This makes the pipeline inspectable step by step:
 From the repo root:
 
 ```bash
-python3 tools/pyfreestyle_walkthrough.py square_prism_front /tmp/square_prism_walk --projection orthographic
+python3 tools/pyfreestyle_walkthrough.py square_prism_front output/pyfreestyle/square_prism_walk --projection orthographic
 ```
 
 That gives an easy-to-verify front view with no perspective foreshortening.
+
+The walkthrough script writes into the repo-local `output/pyfreestyle/`
+directory by default, so you can keep generated inspection artifacts together
+without using `/tmp`.
 
 If you want to see the available built-in cases first:
 
@@ -44,11 +50,15 @@ python3 tools/pyfreestyle_walkthrough.py --list-cases
    This shows every mesh edge.
 2. `silhouette.pdf`
    This shows only orientation-based silhouette edges.
-3. `crease.pdf`
+3. `silhouette_outer.pdf`
+   This shows silhouette loops that are not contained by another loop.
+4. `silhouette_interior.pdf`
+   This shows silhouette loops that lie inside another closed loop.
+5. `crease.pdf`
    This shows only sharp edges.
-4. `all.pdf`
+6. `all.pdf`
    This shows the combined feature set.
-5. `report.txt`
+7. `report.txt`
    This explains what the code decided and why.
 
 ## What To Report Back
@@ -70,8 +80,11 @@ The important handles are in `report.txt`:
 
 - `hex_prism_front`
 - `octagon_prism_front`
+- `hollow_square_prism_front`
 - `square_face`
 - `hex_face`
 
 The prism cases are better for silhouette/crease understanding.
 The single-face cases are better for border understanding.
+The hollow prism is the first case where an interior silhouette loop should
+appear inside the projected bounds of the object.

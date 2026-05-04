@@ -11,7 +11,7 @@
       "justMyCode": false,
       "args": [
         "square_prism_front",
-        "/private/tmp/square_prism_walk_vscode",
+        "${workspaceFolder}/output/pyfreestyle/square_prism_walk_vscode",
         "--projection",
         "orthographic"
       ]

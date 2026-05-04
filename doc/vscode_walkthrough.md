@@ -23,8 +23,11 @@ Use `PyFreestyle: Walkthrough`.
 It runs directly with:
 
 - case: `square_prism_front`
-- output: `/private/tmp/square_prism_walk_vscode`
+- output: `output/pyfreestyle/square_prism_walk_vscode`
 - projection: `orthographic`
+
+That output path is repo-local and intentionally mirrors the non-debug script
+workflow, so every stepped run leaves PDFs and reports under `output/`.
 
 ## Files To Open First
 
@@ -60,6 +63,9 @@ Walk through in this order:
 5. crease classification
 6. projected 2D points written to PDF
 
+After `square_prism_front`, switch the launch args to `hollow_square_prism_front`
+to inspect an outer silhouette loop and an interior loop from the same object.
+
 ## What To Send Back
 
 When something looks wrong, send back:
@@ -68,6 +74,6 @@ When something looks wrong, send back:
 - the projection
 - the face id like `f3`
 - the edge key like `e(0, 4)`
-- the PDF that looked wrong: `facet`, `silhouette`, `crease`, or `all`
+- the PDF that looked wrong: `facet`, `silhouette`, `silhouette_outer`, `silhouette_interior`, `crease`, or `all`
 
 That is enough for us to tighten the code without guessing.

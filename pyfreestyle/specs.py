@@ -6,7 +6,7 @@ from dataclasses import dataclass, field
 
 from .camera import Camera, ProjectionMode
 from .mesh import Mesh
-from .shapes import cylinder, extrude_polygon, regular_ngon, regular_prism
+from .shapes import cylinder, extrude_polygon, hollow_prism, regular_ngon, regular_prism
 from .stl import load_stl
 
 
@@ -43,6 +43,8 @@ class SceneSource:
             return regular_ngon(**params)
         if self.kind == "regular_prism":
             return regular_prism(**params)
+        if self.kind == "hollow_prism":
+            return hollow_prism(**params)
         if self.kind == "extrude_polygon":
             return extrude_polygon(**params)
         if self.kind == "cylinder":

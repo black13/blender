@@ -21,6 +21,7 @@ from pyfreestyle import (
     estimate_principal_curvatures,
     extract_lines,
     extrude_polygon,
+    hollow_prism,
     mesh_from_stl_bytes,
     orthographic_camera,
     regular_ngon,
@@ -291,6 +292,14 @@ def test_cylinder_produces_expected_prism_topology():
     assert all(len(face) == 4 for face in mesh.faces[2:])
 
 
+def test_hollow_prism_produces_inner_and_outer_shell_faces():
+    mesh = hollow_prism(4, outer_radius=1.0, inner_radius=0.45, height=2.0)
+
+    assert len(mesh.vertices) == 16
+    assert len(mesh.faces) == 16
+    assert all(len(face) == 4 for face in mesh.faces)
+
+
 def test_ascii_stl_loader_welds_shared_vertices():
     data = b"""solid quad
 facet normal 0 0 1
@@ -389,6 +398,22 @@ def test_verification_case_uses_explicit_source_camera_and_pipeline_specs():
     assert case.expected.silhouette_edges == 4
 
 
+def test_hollow_prism_case_has_interior_silhouette_loop():
+    case = next(case for case in verification_cases() if case.name == "hollow_square_prism_front")
+    report = build_walkthrough_report(case.build_mesh(), case.build_camera(projection_override="orthographic", orthographic_height_override=4.0))
+
+    silhouette_mode = next(mode for mode in report.modes if mode.name == "silhouette")
+    outer_mode = next(mode for mode in report.modes if mode.name == "silhouette_outer")
+    interior_mode = next(mode for mode in report.modes if mode.name == "silhouette_interior")
+
+    assert silhouette_mode.chain_count == 2
+    assert outer_mode.chain_count == 1
+    assert interior_mode.chain_count == 1
+    assert any(chain.projected_role == "interior" for chain in silhouette_mode.chains)
+    assert outer_mode.chains[0].projected_role == "outer"
+    assert interior_mode.chains[0].projected_role == "interior"
+
+
 def test_starter_kit_exposes_expected_cases_and_modes():
     kit = starter_kit()
 
@@ -433,7 +458,15 @@ def test_walkthrough_report_contains_expected_modes():
 
     assert len(report.faces) == 6
     assert len(report.edges) == 12
-    assert tuple(mode.name for mode in report.modes) == ("facet", "border", "silhouette", "crease", "all")
+    assert tuple(mode.name for mode in report.modes) == (
+        "facet",
+        "border",
+        "silhouette",
+        "crease",
+        "all",
+        "silhouette_outer",
+        "silhouette_interior",
+    )
 
 
 def test_write_walkthrough_creates_reports_and_pdfs(tmp_path):
@@ -445,7 +478,7 @@ def test_write_walkthrough_creates_reports_and_pdfs(tmp_path):
     assert written == output_dir
     assert (output_dir / "report.txt").exists()
     assert (output_dir / "report.json").exists()
-    for name in ("facet", "border", "silhouette", "crease", "all"):
+    for name in ("facet", "border", "silhouette", "silhouette_outer", "silhouette_interior", "crease", "all"):
         assert (output_dir / f"{name}.pdf").read_bytes().startswith(b"%PDF-1.4")
 
 
