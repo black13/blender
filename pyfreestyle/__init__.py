@@ -19,9 +19,13 @@ from .shapes import cylinder, extrude_polygon, hollow_prism, regular_ngon, regul
 from .specs import CameraSpec, ExpectedMeasurements, PipelineSpec, SceneSource
 from .stl import load_stl, mesh_from_stl_bytes
 from .style import (
+    AlongStrokeColorShader,
+    AlongStrokeThicknessShader,
     AndUP1D,
+    BlendShader,
     ConstantColorShader,
     ConstantThicknessShader,
+    IncreasingThicknessShader,
     NatureUP1D,
     Operators,
     OrUP1D,
@@ -31,6 +35,7 @@ from .style import (
     Stroke,
     StrokeVertex,
     StyleModule,
+    TaperedThicknessShader,
     TrueUP1D,
     strokes_to_layered_pdf,
 )
@@ -56,7 +61,10 @@ from .winged_edge import (
 )
 
 __all__ = [
+    "AlongStrokeColorShader",
+    "AlongStrokeThicknessShader",
     "AndUP1D",
+    "BlendShader",
     "Camera",
     "CameraSpec",
     "Chain",
@@ -85,6 +93,7 @@ __all__ = [
     "strokes_to_layered_pdf",
     "StyleModule",
     "SVertex",
+    "TaperedThicknessShader",
     "Triangle",
     "TrueUP1D",
     "VerificationCase",

@@ -34,12 +34,14 @@ from .camera import Camera
 class StrokeVertex:
     """One point in a stroke, with 2D position and rendering attributes.
 
-    Mirrors the C++ StrokeVertex attribute struct.
+    Mirrors the C++ StrokeVertex + StrokeAttribute struct.
     """
 
     point: Vec2
     thickness: float = 1.0
     color: tuple[float, float, float] = (0.0, 0.0, 0.0)
+    t: float = 0.0  # normalized position along the stroke (0=start, 1=end)
+    curvilinear_abscissa: float = 0.0  # distance from start along the stroke
 
 
 @dataclass
@@ -62,6 +64,54 @@ class Stroke:
     @property
     def is_closed(self) -> bool:
         return len(self.vertices) > 2 and self.vertices[0].point == self.vertices[-1].point
+
+    @property
+    def length_2d(self) -> float:
+        """Total 2D length of the stroke."""
+        if len(self.vertices) < 2:
+            return 0.0
+        total = 0.0
+        prev = self.vertices[0].point
+        for sv in self.vertices[1:]:
+            dx = sv.point[0] - prev[0]
+            dy = sv.point[1] - prev[1]
+            total += (dx * dx + dy * dy) ** 0.5
+            prev = sv.point
+        return total
+
+    def compute_t_values(self) -> None:
+        """Compute normalized position t (0→1) and curvilinear abscissa.
+
+        This mirrors the C++ Stroke::UpdateLength() and the
+        iter_t2d_along_stroke() pattern in parameter_editor.py.
+        """
+        if len(self.vertices) < 2:
+            if self.vertices:
+                self.vertices[0].t = 0.0
+                self.vertices[0].curvilinear_abscissa = 0.0
+            return
+
+        # First pass: compute distances and total length
+        total = 0.0
+        distances = [0.0]
+        prev = self.vertices[0].point
+        for sv in self.vertices[1:]:
+            dx = sv.point[0] - prev[0]
+            dy = sv.point[1] - prev[1]
+            d = (dx * dx + dy * dy) ** 0.5
+            total += d
+            distances.append(total)
+            prev = sv.point
+
+        if total < 1e-10:
+            for sv in self.vertices:
+                sv.t = 0.0
+                sv.curvilinear_abscissa = 0.0
+            return
+
+        for i, sv in enumerate(self.vertices):
+            sv.curvilinear_abscissa = distances[i]
+            sv.t = min(1.0, distances[i] / total)
 
 
 # ---------------------------------------------------------------------------
@@ -210,6 +260,107 @@ class IncreasingThicknessShader(Shader):
         for i, sv in enumerate(stroke.vertices):
             t = i / (n - 1)
             sv.thickness = self._min + t * (self._max - self._min)
+
+
+class TaperedThicknessShader(Shader):
+    """Thin at ends, thick in middle — or vice versa.
+
+    Mirrors the C++ pyTaperedThicknessShader pattern: thickness grows from
+    t=0 to t=0.5, then shrinks from t=0.5 to t=1.0.
+    """
+
+    def __init__(self, thickness_min: float = 0.5, thickness_max: float = 4.0) -> None:
+        self._min = thickness_min
+        self._max = thickness_max
+
+    def shade(self, stroke: Stroke) -> None:
+        stroke.compute_t_values()
+        for sv in stroke.vertices:
+            t = sv.t
+            if t < 0.5:
+                sv.thickness = self._min + 2.0 * t * (self._max - self._min)
+            else:
+                sv.thickness = self._max - 2.0 * (t - 0.5) * (self._max - self._min)
+
+
+class AlongStrokeThicknessShader(Shader):
+    """Thickness varies linearly by position along the stroke.
+
+    Mirrors the C++ IncreasingThicknessShader from Blender's
+    parameter_editor.py where t is the curvilinear abscissa (0→1).
+    """
+
+    def __init__(self, thickness_min: float, thickness_max: float) -> None:
+        self._min = thickness_min
+        self._max = thickness_max
+
+    def shade(self, stroke: Stroke) -> None:
+        stroke.compute_t_values()
+        for sv in stroke.vertices:
+            sv.thickness = self._min + sv.t * (self._max - self._min)
+
+
+class AlongStrokeColorShader(Shader):
+    """Linearly interpolate color along the stroke from start to end.
+
+    Mirrors the C++ IncreasingColorShader but uses curvilinear
+    abscissa instead of vertex index.
+    """
+
+    def __init__(
+        self,
+        r0: float, g0: float, b0: float,
+        r1: float, g1: float, b1: float,
+    ) -> None:
+        self._c0 = (r0, g0, b0)
+        self._c1 = (r1, g1, b1)
+
+    def shade(self, stroke: Stroke) -> None:
+        stroke.compute_t_values()
+        for sv in stroke.vertices:
+            t = sv.t
+            sv.color = (
+                self._c0[0] + t * (self._c1[0] - self._c0[0]),
+                self._c0[1] + t * (self._c1[1] - self._c0[1]),
+                self._c0[2] + t * (self._c1[2] - self._c0[2]),
+            )
+
+
+class BlendShader(Shader):
+    """Blend between a base shader and an override shader by a factor.
+
+    Mirrors the ScalarBlendModifier::blend() pattern with MIX operation.
+    """
+
+    def __init__(self, base: Shader, override: Shader, factor: float = 0.5) -> None:
+        self._base = base
+        self._override = override
+        self._factor = factor
+
+    def shade(self, stroke: Stroke) -> None:
+        # Save current state, apply both, then blend
+        from copy import deepcopy
+        original = deepcopy(stroke)
+        self._base.shade(stroke)
+        base_stroke = deepcopy(stroke)
+        stroke.vertices = original.vertices  # restore
+        self._override.shade(stroke)
+        ov_stroke = deepcopy(stroke)
+
+        f = self._factor
+        for i in range(len(stroke.vertices)):
+            b = base_stroke.vertices[i]
+            o = ov_stroke.vertices[i]
+            stroke.vertices[i].thickness = (1 - f) * b.thickness + f * o.thickness
+            stroke.vertices[i].color = (
+                (1 - f) * b.color[0] + f * o.color[0],
+                (1 - f) * b.color[1] + f * o.color[1],
+                (1 - f) * b.color[2] + f * o.color[2],
+            )
+
+
+def lerp(a: float, b: float, t: float) -> float:
+    return a + t * (b - a)
 
 
 # ---------------------------------------------------------------------------
