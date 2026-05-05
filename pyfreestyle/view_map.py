@@ -20,12 +20,13 @@ The pipeline in the original C++ code:
 
 from __future__ import annotations
 
+import math
 from dataclasses import dataclass
 
 from .camera import Camera
 from .chaining import chain_feature_edges
 from .features import FeatureEdge, classify_feature_edges_we
-from .geom import Vec2, Vec3
+from .geom import Vec2, Vec3, dot
 from .mesh import EdgeKey
 from .winged_edge import WingedEdge
 
@@ -474,3 +475,151 @@ def _chain_view_edges(
     view_vertices = [vv for vv in view_vertices if vv.id >= 0 and vv.svertex is not None]
 
     return tuple(view_edges), tuple(view_vertices)
+
+
+# ---------------------------------------------------------------------------
+# Visibility / QI — Step 4 of ViewMapBuilder pipeline
+# ---------------------------------------------------------------------------
+
+def compute_edges_visibility(
+    view_map: ViewMap,
+    winged_edge: WingedEdge,
+    *,
+    grid_cell_size: float | None = None,
+) -> ViewMap:
+    """Compute Quantitative Invisibility (QI) for every ViewEdge.
+
+    Ray-casts from each FEdge midpoint toward the camera and counts how
+    many triangles intersect the ray before reaching the edge.  Each
+    intersecting triangle is an occluder that increments QI by 1.
+
+    A QI of 0 means the edge is fully visible (nothing blocks it).
+    A QI of 1+ means one or more surfaces lie between the edge and the camera.
+
+    Mirrors the C++ ViewMapBuilder::ComputeEdgesVisibility() logic.
+    """
+    from .grid import Grid, triangulate_winged_edge
+
+    cam = view_map.camera
+    triangles = triangulate_winged_edge(winged_edge)
+    if not triangles:
+        return view_map
+
+    grid = Grid(triangles, cell_size=grid_cell_size)
+
+    # Build a mapping from WFace ID to the triangle indices that make up that face.
+    # This is used to skip coincident faces during ray casting (a face cannot
+    # occlude itself).
+    shape = winged_edge.shape
+    face_triangles: dict[int, list[int]] = {}
+    tri_idx = 0
+    for wface in shape.faces:
+        vids = wface.vertex_ids
+        num_tris = len(vids) - 2
+        face_triangles[wface.id] = list(range(tri_idx, tri_idx + num_tris))
+        tri_idx += num_tris
+
+    # Map from mesh edge key to WFace IDs for coincident-plane skipping.
+    edge_faces: dict[int, list[int]] = {}
+    for we in shape.edges:
+        face_ids = list(we.adjacent_face_ids)
+        if face_ids:
+            edge_faces[we.id] = face_ids
+
+    # For each WEdge, map to its two face normals (for coincident plane checks)
+    wedge_normals: dict[int, tuple[Vec3, ...]] = {}
+    for we in shape.edges:
+        faces = shape.faces_of_edge(we.id)
+        wedge_normals[we.id] = tuple(f.normal for f in faces)
+
+    new_view_edges: list[ViewEdge] = []
+    for ve in view_map.view_edges:
+        # Walk the FEdge chain and compute QI at each midpoint
+        qi_values: list[int] = []
+        fid = ve.edge_a
+        seen: set[int] = set()
+        while fid is not None and fid not in seen:
+            seen.add(fid)
+            fe = view_map.fedges[fid]
+
+            # 3D midpoint of this FEdge
+            sv_a = view_map.svertices[fe.vertex_a]
+            sv_b = view_map.svertices[fe.vertex_b]
+            center = (
+                (sv_a.point_3d[0] + sv_b.point_3d[0]) * 0.5,
+                (sv_a.point_3d[1] + sv_b.point_3d[1]) * 0.5,
+                (sv_a.point_3d[2] + sv_b.point_3d[2]) * 0.5,
+            )
+
+            # Ray direction: from edge midpoint toward the camera
+            ray_dir = (
+                cam.position[0] - center[0],
+                cam.position[1] - center[1],
+                cam.position[2] - center[2],
+            )
+            ray_len = math.sqrt(sum(c * c for c in ray_dir))
+            if ray_len < 1e-10:
+                qi_values.append(0)
+                fid = fe.next_edge
+                continue
+
+            # Face IDs of the triangles that form the same faces as this edge.
+            # These should NOT count as occluders (coincident check).
+            mesh_key = fe.mesh_edge_key
+            if mesh_key is not None:
+                # Find the WEdge ID that matches this mesh key
+                exclude_tris: set[int] = set()
+                for we in shape.edges:
+                    if we.key == mesh_key:
+                        for face_id in we.adjacent_face_ids:
+                            for ti in face_triangles.get(face_id, []):
+                                exclude_tris.add(ti)
+                        break
+            else:
+                exclude_tris = set()
+
+            # Cast ray
+            hits = grid.ray_cast(center, ray_dir, ray_len)
+            qi = 0
+            for t, hit_tri in hits:
+                if t <= 0.0 or t >= ray_len:
+                    continue
+                if hit_tri in exclude_tris:
+                    continue
+                # Also skip triangles whose normal is nearly perpendicular
+                # to the ray (coincident plane check)
+                tri = triangles[hit_tri]
+                cos_angle = abs(dot(tri.normal, (ray_dir[0]/ray_len, ray_dir[1]/ray_len, ray_dir[2]/ray_len)))
+                if cos_angle < 0.0001:
+                    continue
+                qi += 1
+
+            qi_values.append(qi)
+            fid = fe.next_edge
+
+        # ViewEdge QI = mode (most frequent) of FEdge QIs
+        final_qi = 0
+        if qi_values:
+            from collections import Counter
+            final_qi = Counter(qi_values).most_common(1)[0][0]
+
+        new_view_edges.append(
+            ViewEdge(
+                id=ve.id,
+                edge_a=ve.edge_a,
+                edge_b=ve.edge_b,
+                vertex_a=ve.vertex_a,
+                vertex_b=ve.vertex_b,
+                nature=ve.nature,
+                qi=final_qi,
+            )
+        )
+
+    return ViewMap(
+        camera=view_map.camera,
+        svertices=view_map.svertices,
+        fedges=view_map.fedges,
+        view_vertices=view_map.view_vertices,
+        view_edges=tuple(new_view_edges),
+        view_shapes=view_map.view_shapes,
+    )

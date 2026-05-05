@@ -8,11 +8,13 @@ from pyfreestyle import (
     CameraSpec,
     ExpectedMeasurements,
     FEdge,
+    Grid,
     Mesh,
     PipelineSpec,
     PyFreestyleKit,
     SceneSource,
     SVertex,
+    Triangle,
     WEdge,
     WFace,
     WingedEdge,
@@ -22,6 +24,7 @@ from pyfreestyle import (
     chains_to_pdf_bytes,
     classify_feature_edges,
     classify_feature_edges_we,
+    compute_edges_visibility,
     compute_initial_view_edges,
     cylinder,
     default_camera,
@@ -35,6 +38,7 @@ from pyfreestyle import (
     orthographic_camera,
     regular_ngon,
     starter_kit,
+    triangulate_winged_edge,
     build_walkthrough_report,
     build_winged_edge,
     verification_cases,
@@ -1013,3 +1017,120 @@ def test_view_map_edge_mark_preserved():
     fe = vm.fedges[0]
     assert fe.nature == "edge_mark"
     assert fe.mesh_edge_key == (4, 5) or fe.mesh_edge_key == (5, 4)
+
+
+# ---------------------------------------------------------------------------
+# Grid and visibility tests
+# ---------------------------------------------------------------------------
+
+def test_triangulate_cube():
+    we = build_winged_edge(make_cube())
+    tris = triangulate_winged_edge(we)
+
+    # 6 quads × 2 triangles = 12
+    assert len(tris) == 12
+    for tri in tris:
+        assert isinstance(tri, Triangle)
+        assert len(tri.normal) == 3
+
+
+def test_triangulate_plane():
+    we = build_winged_edge(make_plane())
+    tris = triangulate_winged_edge(we)
+
+    # 1 quad × 2 triangles = 2
+    assert len(tris) == 2
+
+
+def test_grid_creation():
+    we = build_winged_edge(make_cube())
+    tris = triangulate_winged_edge(we)
+    grid = Grid(tris)
+
+    assert grid.triangle_count == 12
+    assert grid.cell_count >= 1  # at least one cell
+
+
+def test_grid_empty():
+    grid = Grid([])
+    assert grid.triangle_count == 0
+    assert grid.cell_count == 0
+    hits = grid.ray_cast((0, 0, 0), (1, 0, 0), 10.0)
+    assert hits == []
+
+
+def test_ray_triangle_hit():
+    # Triangle at z=0, ray from z=-1 downward
+    v0, v1, v2 = (-1, -1, 0), (1, -1, 0), (0, 1, 0)
+    from pyfreestyle.grid import ray_triangle_intersect
+    t = ray_triangle_intersect((0, 0, -1), (0, 0, 1), v0, v1, v2)
+    assert t is not None
+    assert abs(t - 1.0) < 0.01
+
+
+def test_ray_triangle_miss():
+    v0, v1, v2 = (-1, -1, 0), (1, -1, 0), (0, 1, 0)
+    from pyfreestyle.grid import ray_triangle_intersect
+    # Ray parallel to triangle plane
+    t = ray_triangle_intersect((0, 0, -1), (1, 0, 0), v0, v1, v2)
+    assert t is None
+
+
+def test_grid_ray_cast_cube_front():
+    """Ray from front of cube to camera: no occluders."""
+    we = build_winged_edge(make_cube())
+    tris = triangulate_winged_edge(we)
+    grid = Grid(tris)
+
+    # Front face center (0,0,1) to camera (0,0,5)
+    hits = grid.ray_cast((0, 0, 1), (0, 0, 4), 4.0)
+    # Nothing between front face and camera
+    assert len(hits) == 0
+
+
+def test_grid_ray_cast_cube_back():
+    """Ray from back of cube to camera: crosses front face."""
+    we = build_winged_edge(make_cube())
+    tris = triangulate_winged_edge(we)
+    grid = Grid(tris)
+
+    # Back face center (0,0,-1) to camera (0,0,5)
+    hits = grid.ray_cast((0, 0, -1), (0, 0, 6), 6.0)
+    # Crosses back face, then front face (at least 2 hits)
+    assert len(hits) >= 2
+
+
+def test_visibility_silhouette_qi_zero():
+    """Silhouette edges of front-facing cube should be visibly unoccluded."""
+    we = build_winged_edge(make_cube())
+    cam = make_front_camera()
+    vm = compute_initial_view_edges(we, cam, include_crease=False, include_edge_mark=False, include_border=False)
+    vm2 = compute_edges_visibility(vm, we)
+
+    for ve in vm2.view_edges:
+        assert ve.qi == 0, f"Silhouette edge {ve.id} qi={ve.qi}, expected 0"
+
+
+def test_visibility_crease_qi():
+    """Crease edges: front face edges QI=0, back edges QI>0."""
+    we = build_winged_edge(make_cube())
+    cam = make_front_camera()
+    vm = compute_initial_view_edges(we, cam, include_border=False, include_silhouette=False, include_crease=True, include_edge_mark=False, crease_angle_degrees=30)
+    vm2 = compute_edges_visibility(vm, we)
+
+    qis = [ve.qi for ve in vm2.view_edges]
+    assert 0 in qis  # some edges visible
+    assert max(qis) > 0  # some edges occluded
+
+
+def test_visibility_view_map_preserved():
+    """Visibility should preserve FEdge count, ViewEdge count, and SVertices."""
+    we = build_winged_edge(make_cube())
+    cam = make_front_camera()
+    vm = compute_initial_view_edges(we, cam)
+    vm2 = compute_edges_visibility(vm, we)
+
+    assert vm2.total_fedges == vm.total_fedges
+    assert vm2.total_view_edges == vm.total_view_edges
+    assert len(vm2.svertices) == len(vm.svertices)
+    assert vm2.camera is vm.camera

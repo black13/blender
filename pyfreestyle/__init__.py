@@ -9,6 +9,7 @@ from .curvature import (
     radial_curvature,
 )
 from .features import FeatureEdge, classify_feature_edges, classify_feature_edges_we
+from .grid import Grid, Triangle, triangulate_winged_edge
 from .kit import PyFreestyleKit, starter_kit
 from .mesh import Mesh
 from .pdf import LayerSpec, chains_to_pdf_bytes, chains_to_pdf_bytes_layered, write_chains_pdf, write_chains_pdf_layered
@@ -24,6 +25,7 @@ from .view_map import (
     ViewMap,
     ViewShape,
     ViewVertex,
+    compute_edges_visibility,
     compute_initial_view_edges,
 )
 from .walkthrough import WalkthroughReport, build_walkthrough_report, write_walkthrough
@@ -44,6 +46,7 @@ __all__ = [
     "ExtractionResult",
     "FEdge",
     "FeatureEdge",
+    "Grid",
     "LayerSpec",
     "Mesh",
     "PipelineSpec",
@@ -52,6 +55,7 @@ __all__ = [
     "PyFreestyleKit",
     "SceneSource",
     "SVertex",
+    "Triangle",
     "WEdge",
     "WFace",
     "WingedEdge",
@@ -62,6 +66,7 @@ __all__ = [
     "chains_to_pdf_bytes_layered",
     "classify_feature_edges",
     "classify_feature_edges_we",
+    "compute_edges_visibility",
     "compute_initial_view_edges",
     "cylinder",
     "default_camera",
@@ -77,6 +82,7 @@ __all__ = [
     "radial_curvature",
     "regular_ngon",
     "regular_prism",
+    "triangulate_winged_edge",
     "VerificationCase",
     "ViewEdge",
     "ViewMap",
