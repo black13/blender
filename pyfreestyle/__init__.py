@@ -10,6 +10,7 @@ from .curvature import (
 )
 from .features import FeatureEdge, classify_feature_edges, classify_feature_edges_we, classify_ridges_and_valleys, classify_suggestive_contours
 from .grid import Grid, Triangle, triangulate_winged_edge
+from .hatching import hatch_faces
 from .kit import PyFreestyleKit, starter_kit
 from .mesh import Mesh
 from .pdf import FaceFillSpec, LayerSpec, chains_to_pdf_bytes, chains_to_pdf_bytes_layered, chains_to_pdf_with_faces, write_chains_pdf, write_chains_pdf_layered, write_chains_pdf_with_faces
@@ -65,6 +66,7 @@ __all__ = [
     "FEdge",
     "FeatureEdge",
     "Grid",
+    "hatch_faces",
     "LayerSpec",
     "Mesh",
     "NatureUP1D",
