@@ -14,7 +14,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
-from .geom import Vec3, angle_degrees, average, cross, dot, length, normalize, sub
+from .geom import Vec3, add, angle_degrees, average, cross, dot, length, mul, normalize, sub
 from .mesh import EdgeKey, Mesh, canonical_edge
 
 
@@ -473,3 +473,141 @@ def build_winged_edge(
     )
 
     return WingedEdge(shapes=(shape,))
+
+
+def compute_vertex_curvatures(shape: WShape) -> dict[int, "PrincipalCurvature"]:
+    """Compute principal curvatures per vertex using the winged-edge topology.
+
+    This works directly on WShape/WVertex/WEdge data — no Mesh conversion.
+    Mirrors estimate_principal_curvatures() but uses the winged-edge's own
+    vertex positions, neighbor data, and normals.
+    """
+    import math as _math
+    from .curvature import PrincipalCurvature  # avoid circular import
+
+    EPS = 1.0e-10
+
+    def _tangent_basis(normal: Vec3) -> tuple[Vec3, Vec3]:
+        ref = (1.0, 0.0, 0.0) if abs(normal[0]) < 0.9 else (0.0, 1.0, 0.0)
+        tangent_u = normalize(cross(normal, ref))
+        tangent_v = normalize(cross(normal, tangent_u))
+        return (tangent_u, tangent_v)
+
+    def _dominant_eigen(a: float, b: float, c: float, eigenval: float) -> tuple[float, float]:
+        if abs(b) > EPS:
+            x, y = b, eigenval - a
+        elif a >= c:
+            x, y = 1.0, 0.0
+        else:
+            x, y = 0.0, 1.0
+        scale = _math.hypot(x, y)
+        if scale <= EPS:
+            return (1.0, 0.0)
+        return (x / scale, y / scale)
+
+    def _solve_3x3(m: tuple[tuple[float,float,float], ...], v: tuple[float,float,float]) -> tuple[float,float,float]:
+        rows = [[m[0][0], m[0][1], m[0][2], v[0]],
+                [m[1][0], m[1][1], m[1][2], v[1]],
+                [m[2][0], m[2][1], m[2][2], v[2]]]
+        for pi in range(3):
+            pr = max(range(pi, 3), key=lambda ri: abs(rows[ri][pi]))
+            if abs(rows[pr][pi]) <= EPS:
+                raise ValueError("singular")
+            rows[pi], rows[pr] = rows[pr], rows[pi]
+            pv = rows[pi][pi]
+            for ci in range(pi, 4):
+                rows[pi][ci] /= pv
+            for ri in range(3):
+                if ri == pi:
+                    continue
+                f = rows[ri][pi]
+                for ci in range(pi, 4):
+                    rows[ri][ci] -= f * rows[pi][ci]
+        return (rows[0][3], rows[1][3], rows[2][3])
+
+    # Build vertex neighbor lists from WEdge connectivity
+    neighbor_verts: dict[int, list[int]] = {v.id: [] for v in shape.vertices}
+    for we in shape.edges:
+        neighbor_verts[we.vertex_a].append(we.vertex_b)
+        neighbor_verts[we.vertex_b].append(we.vertex_a)
+
+    results: dict[int, PrincipalCurvature] = {}
+    for wv in shape.vertices:
+        vi = wv.id
+        point = wv.position
+        normal = wv.normal
+        if normal is None:
+            normal = (0.0, 0.0, 1.0)
+        neighbors = neighbor_verts[vi]
+
+        if len(neighbors) < 3:
+            tu, tv = _tangent_basis(normal)
+            results[vi] = PrincipalCurvature(
+                vertex_index=vi, point=point, normal=normal,
+                max_value=0.0, min_value=0.0,
+                max_direction=tu, min_direction=tv,
+            )
+            continue
+
+        tu, tv = _tangent_basis(normal)
+        ata = [[0.0, 0.0, 0.0] for _ in range(3)]
+        atb = [0.0, 0.0, 0.0]
+        usable = 0
+
+        for ni in neighbors:
+            delta = sub(shape.vertices[ni].position, point)
+            noff = dot(delta, normal)
+            tan_delta = sub(delta, mul(normal, noff))
+            xv = dot(tan_delta, tu)
+            yv = dot(tan_delta, tv)
+            if xv * xv + yv * yv <= EPS:
+                continue
+            row = (xv * xv, 2.0 * xv * yv, yv * yv)
+            rhs = 2.0 * noff
+            usable += 1
+            for ri in range(3):
+                atb[ri] += row[ri] * rhs
+                for ci in range(3):
+                    ata[ri][ci] += row[ri] * row[ci]
+
+        if usable < 3:
+            tu, tv = _tangent_basis(normal)
+            results[vi] = PrincipalCurvature(
+                vertex_index=vi, point=point, normal=normal,
+                max_value=0.0, min_value=0.0,
+                max_direction=tu, min_direction=tv,
+            )
+            continue
+
+        try:
+            a, b, c = _solve_3x3(
+                ((ata[0][0], ata[0][1], ata[0][2]),
+                 (ata[1][0], ata[1][1], ata[1][2]),
+                 (ata[2][0], ata[2][1], ata[2][2])),
+                (atb[0], atb[1], atb[2]),
+            )
+        except ValueError:
+            tu, tv = _tangent_basis(normal)
+            results[vi] = PrincipalCurvature(
+                vertex_index=vi, point=point, normal=normal,
+                max_value=0.0, min_value=0.0,
+                max_direction=tu, min_direction=tv,
+            )
+            continue
+
+        trace = a + c
+        disc = _math.sqrt(max(0.0, (a - c) * (a - c) + 4.0 * b * b))
+        k1 = 0.5 * (trace + disc)
+        k2 = 0.5 * (trace - disc)
+
+        ax, ay = _dominant_eigen(a, b, c, k1)
+        e1 = normalize(add(mul(tu, ax), mul(tv, ay)))
+        e2 = normalize(cross(normal, e1))
+
+        results[vi] = PrincipalCurvature(
+            vertex_index=vi, point=point, normal=normal,
+            max_value=k1, min_value=k2,
+            max_direction=e1, min_direction=e2,
+        )
+
+    return results

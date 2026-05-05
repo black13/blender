@@ -9,7 +9,7 @@ from .camera import Camera
 from .curvature import PrincipalCurvature, estimate_principal_curvatures, radial_curvature
 from .geom import Vec3, angle_degrees, dot, sub
 from .mesh import EdgeKey, Mesh
-from .winged_edge import WingedEdge
+from .winged_edge import WingedEdge, compute_vertex_curvatures
 
 
 @dataclass(frozen=True)
@@ -161,14 +161,6 @@ def classify_feature_edges_we(
     return features
 
 
-def _winged_edge_to_mesh(winged_edge: WingedEdge) -> Mesh:
-    """Build a temporary Mesh from a WingedEdge for curvature computation."""
-    shape = winged_edge.shape
-    vertices = tuple(v.position for v in shape.vertices)
-    faces = tuple(tuple(f.vertex_ids) for f in shape.faces)
-    return Mesh(vertices=vertices, faces=faces)
-
-
 def classify_suggestive_contours(
     winged_edge: WingedEdge,
     camera: Camera,
@@ -193,16 +185,19 @@ def classify_suggestive_contours(
     """
     shape = winged_edge.shape
 
-    # Step 1: Compute curvatures via a temporary Mesh
-    mesh = _winged_edge_to_mesh(winged_edge)
-    principal_curvatures = estimate_principal_curvatures(mesh)
+    # Step 1: Compute curvatures from the winged-edge directly
+    curvatures = compute_vertex_curvatures(shape)
 
     # Step 2: Compute Kr at each vertex
     kr_by_vertex: dict[int, float] = {}
-    for pc in principal_curvatures:
-        view_dir = camera.view_direction_at(pc.point)
-        kr = radial_curvature(pc, view_dir)
-        kr_by_vertex[pc.vertex_index] = kr
+    for wv in shape.vertices:
+        pc = curvatures.get(wv.id)
+        if pc is not None:
+            view_dir = camera.view_direction_at(pc.point)
+            kr = radial_curvature(pc, view_dir)
+            kr_by_vertex[wv.id] = kr
+        else:
+            kr_by_vertex[wv.id] = 0.0
 
     # Step 3: Precompute front-facing flags
     face_front_facing: dict[int, bool] = {}
@@ -269,14 +264,21 @@ def classify_ridges_and_valleys(
     Both adjacent faces must be front-facing.
     """
     shape = winged_edge.shape
-    mesh = _winged_edge_to_mesh(winged_edge)
-    principal_curvatures = estimate_principal_curvatures(mesh)
 
+    # Step 1: Compute curvatures from the winged-edge directly
+    curvatures = compute_vertex_curvatures(shape)
+
+    # Step 2: Extract K1, K2 per vertex
     k1_by: dict[int, float] = {}
     k2_by: dict[int, float] = {}
-    for pc in principal_curvatures:
-        k1_by[pc.vertex_index] = pc.max_value
-        k2_by[pc.vertex_index] = pc.min_value
+    for wv in shape.vertices:
+        pc = curvatures.get(wv.id)
+        if pc is not None:
+            k1_by[wv.id] = pc.max_value
+            k2_by[wv.id] = pc.min_value
+        else:
+            k1_by[wv.id] = 0.0
+            k2_by[wv.id] = 0.0
 
     face_front_facing: dict[int, bool] = {}
     for wface in shape.faces:

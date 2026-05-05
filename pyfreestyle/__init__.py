@@ -58,6 +58,7 @@ from .winged_edge import (
     WShape,
     WVertex,
     build_winged_edge,
+    compute_vertex_curvatures,
 )
 
 __all__ = [
