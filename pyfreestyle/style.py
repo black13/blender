@@ -1,0 +1,386 @@
+"""Style-module execution model — the Python side of Freestyle line drawing.
+
+Mirrors the original Freestyle style module system where Python scripts
+compose predicates, chaining iterators, and stroke shaders to control
+which lines are drawn and how they look.
+
+Key concepts from the original API:
+  Operators        — static methods for the 5-stage pipeline
+  Predicate1D      — tests ViewEdges (selects what to draw)
+  Shader           — modifies stroke attributes (color, thickness, ...)
+  StyleModule      — encapsulates a complete style pipeline
+  Stroke           — a chain of 2D points with attributes
+  StrokeVertex     — one point in a stroke with color + thickness
+
+See source/blender/freestyle/intern/python/BPy_Operators.cpp and
+release/scripts/freestyle/style_modules/ for the original implementation.
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass, field
+
+from .geom import Vec2
+from .view_map import ViewEdge, ViewMap
+from .camera import Camera
+
+
+# ---------------------------------------------------------------------------
+# Stroke / StrokeVertex — what gets drawn on the page
+# ---------------------------------------------------------------------------
+
+
+@dataclass
+class StrokeVertex:
+    """One point in a stroke, with 2D position and rendering attributes.
+
+    Mirrors the C++ StrokeVertex attribute struct.
+    """
+
+    point: Vec2
+    thickness: float = 1.0
+    color: tuple[float, float, float] = (0.0, 0.0, 0.0)
+
+
+@dataclass
+class Stroke:
+    """A chain of stroke vertices ready for rendering.
+
+    Mirrors the C++ Stroke class but simplified: a list of StrokeVertices
+    with a uniform nature for the entire stroke.
+    """
+
+    vertices: list[StrokeVertex] = field(default_factory=list)
+    nature: str = ""
+
+    def __len__(self) -> int:
+        return len(self.vertices)
+
+    def __iter__(self):
+        return iter(self.vertices)
+
+    @property
+    def is_closed(self) -> bool:
+        return len(self.vertices) > 2 and self.vertices[0].point == self.vertices[-1].point
+
+
+# ---------------------------------------------------------------------------
+# Predicate1D — tests ViewEdges (the "select" stage)
+# ---------------------------------------------------------------------------
+
+
+class Predicate1D:
+    """Base class for unary predicates on ViewEdges (Interface1D).
+
+    Mirrors the C++ UnaryPredicate1D base.  Python subclasses override
+    __call__(edge, view_map).
+    """
+
+    def __call__(self, edge: ViewEdge, view_map: ViewMap) -> bool:
+        raise NotImplementedError
+
+
+class TrueUP1D(Predicate1D):
+    """Always-true predicate.  Mirrors the C++ TrueUP1D."""
+
+    def __call__(self, edge: ViewEdge, view_map: ViewMap) -> bool:
+        return True
+
+
+class FalseUP1D(Predicate1D):
+    """Always-false predicate."""
+
+    def __call__(self, edge: ViewEdge, view_map: ViewMap) -> bool:
+        return False
+
+
+class QuantitativeInvisibilityUP1D(Predicate1D):
+    """Select edges with a specific QI value.  QI=0 means visible.
+
+    Mirrors the C++ QuantitativeInvisibilityUP1D.
+    """
+
+    def __init__(self, qi: int = 0) -> None:
+        self._qi = qi
+
+    def __call__(self, edge: ViewEdge, view_map: ViewMap) -> bool:
+        return edge.qi == self._qi
+
+
+class NatureUP1D(Predicate1D):
+    """Select edges with a specific nature.
+
+    Mirrors the C++ ContourUP1D / ExternalContourUP1D pattern.
+    """
+
+    def __init__(self, nature: str) -> None:
+        self._nature = nature
+
+    def __call__(self, edge: ViewEdge, view_map: ViewMap) -> bool:
+        return edge.nature == self._nature
+
+
+class NotUP1D(Predicate1D):
+    """Logical NOT of a predicate."""
+
+    def __init__(self, pred: Predicate1D) -> None:
+        self._pred = pred
+
+    def __call__(self, edge: ViewEdge, view_map: ViewMap) -> bool:
+        return not self._pred(edge, view_map)
+
+
+class AndUP1D(Predicate1D):
+    """Logical AND of multiple predicates."""
+
+    def __init__(self, *preds: Predicate1D) -> None:
+        self._preds = preds
+
+    def __call__(self, edge: ViewEdge, view_map: ViewMap) -> bool:
+        return all(p(edge, view_map) for p in self._preds)
+
+
+class OrUP1D(Predicate1D):
+    """Logical OR of multiple predicates."""
+
+    def __init__(self, *preds: Predicate1D) -> None:
+        self._preds = preds
+
+    def __call__(self, edge: ViewEdge, view_map: ViewMap) -> bool:
+        return any(p(edge, view_map) for p in self._preds)
+
+
+# ---------------------------------------------------------------------------
+# Shader — modifies stroke attributes (the "create / shade" stage)
+# ---------------------------------------------------------------------------
+
+
+class Shader:
+    """Base class for stroke shaders.
+
+    Mirrors the C++ StrokeShader base.  Python subclasses override
+    shade(stroke) to modify StrokeVertex attributes.
+    """
+
+    def shade(self, stroke: Stroke) -> None:
+        raise NotImplementedError
+
+
+class ConstantThicknessShader(Shader):
+    """Set every stroke vertex to a constant thickness.
+
+    Mirrors the C++ ConstantThicknessShader.
+    """
+
+    def __init__(self, thickness: float) -> None:
+        self._thickness = thickness
+
+    def shade(self, stroke: Stroke) -> None:
+        for sv in stroke.vertices:
+            sv.thickness = self._thickness
+
+
+class ConstantColorShader(Shader):
+    """Set every stroke vertex to a constant RGB color.
+
+    Mirrors the C++ ConstantColorShader.
+    """
+
+    def __init__(self, r: float, g: float, b: float) -> None:
+        self._color = (r, g, b)
+
+    def shade(self, stroke: Stroke) -> None:
+        for sv in stroke.vertices:
+            sv.color = self._color
+
+
+class IncreasingThicknessShader(Shader):
+    """Linearly interpolate thickness from start to end."""
+
+    def __init__(self, thickness_min: float, thickness_max: float) -> None:
+        self._min = thickness_min
+        self._max = thickness_max
+
+    def shade(self, stroke: Stroke) -> None:
+        n = len(stroke.vertices)
+        if n < 2:
+            if n == 1:
+                stroke.vertices[0].thickness = self._max
+            return
+        for i, sv in enumerate(stroke.vertices):
+            t = i / (n - 1)
+            sv.thickness = self._min + t * (self._max - self._min)
+
+
+# ---------------------------------------------------------------------------
+# StyleModule — composes predicates + shaders into a complete pipeline
+# ---------------------------------------------------------------------------
+
+
+@dataclass
+class StyleModule:
+    """Encapsulates a complete style pipeline.
+
+    Mirrors a Freestyle style module Python script that uses
+    Operators.select() → Operators.bidirectional_chain() → Operators.create().
+
+    Usage:
+        module = StyleModule("silhouettes")
+        module.select(NatureUP1D("silhouette"))
+        module.select(QuantitativeInvisibilityUP1D(0))
+        module.shade(ConstantThicknessShader(4))
+        module.shade(ConstantColorShader(0, 0, 0))
+        strokes = module.execute(view_map)
+    """
+
+    name: str
+    _selectors: list[Predicate1D] = field(default_factory=list)
+    _shaders: list[Shader] = field(default_factory=list)
+
+    def select(self, pred: Predicate1D) -> StyleModule:
+        """Add a selection predicate.  All must pass for an edge to be drawn."""
+        self._selectors.append(pred)
+        return self
+
+    def shade(self, shader: Shader) -> StyleModule:
+        """Add a stroke shader applied to every selected edge."""
+        self._shaders.append(shader)
+        return self
+
+    def execute(self, view_map: ViewMap) -> list[Stroke]:
+        """Run the module against a ViewMap and return rendered strokes.
+
+        Steps:
+          1. Select ViewEdges matching all predicates.
+          2. For each selected ViewEdge, walk its FEdge chain and build a Stroke.
+          3. Apply all shaders to each Stroke.
+        """
+        strokes: list[Stroke] = []
+        for ve in view_map.view_edges:
+            if not self._selectors or all(p(ve, view_map) for p in self._selectors):
+                stroke = _view_edge_to_stroke(ve, view_map)
+                if stroke.vertices:
+                    for shader in self._shaders:
+                        shader.shade(stroke)
+                    strokes.append(stroke)
+        return strokes
+
+
+# ---------------------------------------------------------------------------
+# Operators — the 5-stage pipeline (mirrors the C++ Operators class)
+# ---------------------------------------------------------------------------
+
+
+class Operators:
+    """Static methods mirroring the C++ Freestyle Operators class.
+
+    In the original system these are called inside Python style module
+    scripts.  They accumulate state in a global Controller object.
+    In our system they operate directly on StyleModules and ViewMaps.
+    """
+
+    @staticmethod
+    def select(pred: Predicate1D, module: StyleModule) -> None:
+        """Select ViewEdges matching the predicate."""
+        module.select(pred)
+
+    @staticmethod
+    def create(shaders: list[Shader], module: StyleModule) -> None:
+        """Apply shaders to create strokes from selected edges."""
+        for sh in shaders:
+            module.shade(sh)
+
+
+# ---------------------------------------------------------------------------
+# Internal helpers
+# ---------------------------------------------------------------------------
+
+
+def _view_edge_to_stroke(ve: ViewEdge, view_map: ViewMap) -> Stroke:
+    """Walk an FEdge chain and convert to a Stroke with projected 2D points."""
+    stroke = Stroke(nature=ve.nature)
+    fid = ve.edge_a
+    seen: set[int] = set()
+    first = True
+
+    while fid is not None and fid not in seen:
+        seen.add(fid)
+        fe = view_map.fedges[fid]
+
+        sv_a = view_map.svertices[fe.vertex_a]
+        sv_b = view_map.svertices[fe.vertex_b]
+
+        if first:
+            stroke.vertices.append(StrokeVertex(point=sv_a.point_2d))
+            first = False
+        stroke.vertices.append(StrokeVertex(point=sv_b.point_2d))
+        fid = fe.next_edge
+
+    # Close the loop if needed
+    if ve.is_closed and len(stroke.vertices) > 2:
+        stroke.vertices.append(stroke.vertices[0])
+
+    return stroke
+
+
+def strokes_to_layered_pdf(
+    path: str,
+    strokes: list[Stroke],
+    camera: Camera,
+) -> None:
+    """Render styled strokes to a PDF with per-stroke colors.
+
+    Each stroke is drawn with its own color and thickness from the
+    StrokeVertex attributes.  The first vertex of each stroke determines
+    the overall stroke color; thickness is averaged.
+    """
+    from .pdf import (
+        LayerSpec,
+        _build_pdf,
+        _chain_commands,
+        _format_number,
+        _parse_hex_color,
+    )
+    from .chaining import Chain
+    from .mesh import Mesh
+
+    # Group strokes by color
+    color_groups: dict[tuple[int, int, int], list[Stroke]] = {}
+    for stroke in strokes:
+        if not stroke.vertices:
+            continue
+        # Quantize color to 8-bit for grouping
+        key = tuple(min(255, max(0, int(c * 255))) for c in stroke.vertices[0].color)
+        color_groups.setdefault(key, []).append(stroke)
+
+    commands: list[str] = []
+    for (r8, g8, b8), group in color_groups.items():
+        r = r8 / 255.0
+        g = g8 / 255.0
+        b_ = b8 / 255.0
+
+        # Average thickness in this group
+        avg_t = sum(sv.thickness for s in group for sv in s.vertices) / max(1, sum(len(s.vertices) for s in group))
+        stroke_w = max(0.3, avg_t)
+
+        commands.extend((
+            f"{_format_number(stroke_w)} w",
+            "1 J", "1 j",
+            f"{_format_number(r)} {_format_number(g)} {_format_number(b_)} RG",
+        ))
+
+        for stroke in group:
+            if len(stroke.vertices) < 2:
+                continue
+            first = stroke.vertices[0]
+            commands.append(f"{_format_number(first.point[0])} {_format_number(float(camera.image_height) - first.point[1])} m")
+            for sv in stroke.vertices[1:]:
+                commands.append(f"{_format_number(sv.point[0])} {_format_number(float(camera.image_height) - sv.point[1])} l")
+            if stroke.is_closed:
+                commands.append("h")
+            commands.append("S")
+
+    content = ("\n".join(commands) + "\n").encode("ascii")
+    pdf = _build_pdf(content, width=camera.image_width, height=camera.image_height)
+    with open(path, "wb") as f:
+        f.write(pdf)
