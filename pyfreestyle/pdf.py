@@ -1,4 +1,4 @@
-"""Minimal vector PDF export for chained feature lines."""
+"""Minimal vector PDF export for chained feature lines and face fills."""
 
 from __future__ import annotations
 
@@ -36,6 +36,22 @@ class LayerSpec:
     stroke: str = "#000000"
 
 
+@dataclass(frozen=True)
+class FaceFillSpec:
+    """Fill a set of mesh faces with a solid color.
+
+    face_ids: which face indices to fill.
+    fill: fill color in #RRGGBB.
+    stroke: optional stroke color for face edges (None = no stroke).
+    stroke_width: stroke width for face edges.
+    """
+
+    face_ids: tuple[int, ...] | list[int]
+    fill: str
+    stroke: str | None = None
+    stroke_width: float = 0.5
+
+
 def _chain_commands(mesh: Mesh, camera: Camera, chains: tuple[Chain, ...] | list[Chain]) -> list[str]:
     """Build PDF path commands for one set of chains."""
     commands: list[str] = []
@@ -55,6 +71,55 @@ def _chain_commands(mesh: Mesh, camera: Camera, chains: tuple[Chain, ...] | list
         if chain.closed:
             commands.append("h")
         commands.append("S")
+    return commands
+
+
+def _face_fill_commands(mesh: Mesh, camera: Camera, face_fill: FaceFillSpec) -> list[str]:
+    """Build PDF commands for filled faces."""
+    commands: list[str] = []
+    red, green, blue = _parse_hex_color(face_fill.fill)
+
+    if face_fill.stroke is not None:
+        sr, sg, sb = _parse_hex_color(face_fill.stroke)
+    else:
+        sr = sg = sb = red
+        green = blue = 0.0
+
+    commands.append(f"{_format_number(red)} {_format_number(green)} {_format_number(blue)} rg")
+
+    if face_fill.stroke is not None:
+        commands.append(f"{_format_number(face_fill.stroke_width)} w")
+        commands.append(f"{_format_number(sr)} {_format_number(sg)} {_format_number(sb)} RG")
+
+    for face_id in face_fill.face_ids:
+        face_vertices = mesh.faces[face_id]
+        if len(face_vertices) < 3:
+            continue
+
+        projected: list[tuple[float, float]] = []
+        all_in_front = True
+        for vi in face_vertices:
+            try:
+                x, y = camera.project_point(mesh.vertices[vi])
+                projected.append((x, float(camera.image_height) - y))
+            except ValueError:
+                all_in_front = False
+                break
+
+        if not all_in_front or len(projected) < 3:
+            continue
+
+        first_x, first_y = projected[0]
+        commands.append(f"{_format_number(first_x)} {_format_number(first_y)} m")
+        for x, y in projected[1:]:
+            commands.append(f"{_format_number(x)} {_format_number(y)} l")
+        commands.append("h")
+
+        if face_fill.stroke is not None:
+            commands.append("B")  # fill and stroke
+        else:
+            commands.append("f")  # fill only
+
     return commands
 
 
@@ -167,3 +232,48 @@ def write_chains_pdf_layered(
 ) -> None:
     with open(path, "wb") as handle:
         handle.write(chains_to_pdf_bytes_layered(mesh, camera, *layers))
+
+
+def chains_to_pdf_with_faces(
+    mesh: Mesh,
+    camera: Camera,
+    face_fills: list[FaceFillSpec] | None = None,
+    line_layers: list[LayerSpec] | None = None,
+) -> bytes:
+    """Render filled faces with optional line layers on top.
+
+    Face fills are drawn first (behind), then line layers in order (on top).
+    """
+    commands: list[str] = []
+
+    # Face fills come first (background)
+    if face_fills:
+        for ff in face_fills:
+            commands.extend(_face_fill_commands(mesh, camera, ff))
+
+    # Line layers come after (foreground)
+    if line_layers:
+        for layer in line_layers:
+            if layer.stroke_width <= 0.0:
+                raise ValueError("stroke_width must be positive")
+            red, green, blue = _parse_hex_color(layer.stroke)
+            commands.extend((
+                f"{_format_number(layer.stroke_width)} w",
+                "1 J", "1 j",
+                f"{_format_number(red)} {_format_number(green)} {_format_number(blue)} RG",
+            ))
+            commands.extend(_chain_commands(mesh, camera, layer.chains))
+
+    content = ("\n".join(commands) + "\n").encode("ascii")
+    return _build_pdf(content, width=camera.image_width, height=camera.image_height)
+
+
+def write_chains_pdf_with_faces(
+    path: str,
+    mesh: Mesh,
+    camera: Camera,
+    face_fills: list[FaceFillSpec] | None = None,
+    line_layers: list[LayerSpec] | None = None,
+) -> None:
+    with open(path, "wb") as handle:
+        handle.write(chains_to_pdf_with_faces(mesh, camera, face_fills, line_layers))

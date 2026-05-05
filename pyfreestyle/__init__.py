@@ -12,7 +12,7 @@ from .features import FeatureEdge, classify_feature_edges, classify_feature_edge
 from .grid import Grid, Triangle, triangulate_winged_edge
 from .kit import PyFreestyleKit, starter_kit
 from .mesh import Mesh
-from .pdf import LayerSpec, chains_to_pdf_bytes, chains_to_pdf_bytes_layered, write_chains_pdf, write_chains_pdf_layered
+from .pdf import FaceFillSpec, LayerSpec, chains_to_pdf_bytes, chains_to_pdf_bytes_layered, chains_to_pdf_with_faces, write_chains_pdf, write_chains_pdf_layered, write_chains_pdf_with_faces
 from .session import ExtractionResult, default_camera, describe_mesh, extract_lines, orthographic_camera
 from .shapes import cylinder, extrude_polygon, hollow_prism, regular_ngon, regular_prism
 from .specs import CameraSpec, ExpectedMeasurements, PipelineSpec, SceneSource
@@ -44,6 +44,7 @@ __all__ = [
     "Chain",
     "ExpectedMeasurements",
     "ExtractionResult",
+    "FaceFillSpec",
     "FEdge",
     "FeatureEdge",
     "Grid",
@@ -64,6 +65,7 @@ __all__ = [
     "chain_feature_edges",
     "chains_to_pdf_bytes",
     "chains_to_pdf_bytes_layered",
+    "chains_to_pdf_with_faces",
     "classify_feature_edges",
     "classify_feature_edges_we",
     "classify_suggestive_contours",
@@ -95,6 +97,7 @@ __all__ = [
     "verification_cases",
     "write_chains_pdf",
     "write_chains_pdf_layered",
+    "write_chains_pdf_with_faces",
     "write_walkthrough",
     "starter_kit",
 ]
