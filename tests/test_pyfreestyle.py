@@ -24,6 +24,7 @@ from pyfreestyle import (
     chains_to_pdf_bytes,
     classify_feature_edges,
     classify_feature_edges_we,
+    classify_ridges_and_valleys,
     classify_suggestive_contours,
     compute_edges_visibility,
     compute_initial_view_edges,
@@ -1209,3 +1210,82 @@ def test_suggestive_contours_dkr_filter():
 
     # High threshold should filter out more edges
     assert len(sc_filtered) <= len(sc_all)
+
+
+# ---------------------------------------------------------------------------
+# Ridge and valley tests
+# ---------------------------------------------------------------------------
+
+def make_paraboloid(radius=1.0, segments=16):
+    """z = x² + y² — strong positive curvature, should produce ridges."""
+    import math
+    vertices = [(0, 0, 0)]
+    for i in range(segments):
+        ang = 2 * math.pi * i / segments
+        x = radius * math.cos(ang)
+        y = radius * math.sin(ang)
+        z = x * x + y * y
+        vertices.append((x, y, z))
+    faces = [(0, i + 1, (i + 1) % segments + 1) for i in range(segments)]
+    return Mesh(vertices=tuple(vertices), faces=tuple(faces))
+
+
+def test_ridges_on_paraboloid():
+    """Paraboloid has high positive K1 everywhere → should detect ridges."""
+    mesh = make_paraboloid(segments=16)
+    cam = Camera(position=(0, 0.5, 3), target=(0, 0, 0.5), up=(0, 1, 0),
+                 fov_y_degrees=45, image_width=640, image_height=480)
+    we = build_winged_edge(mesh)
+    rv = classify_ridges_and_valleys(we, cam, curvature_threshold=0.05)
+
+    ridges = [fe for fe in rv if "ridge" in fe.kinds]
+    assert len(ridges) > 0, "Paraboloid should have ridges"
+
+    for fe in rv:
+        assert fe.kinds.issubset({"ridge", "valley"})
+
+
+def test_valleys_on_saddle():
+    """Saddle has negative K2 → should produce valleys."""
+    mesh = make_saddle_fan(segments=16)
+    cam = Camera(position=(0, 0.5, 2), target=(0, 0, 0), up=(0, 1, 0),
+                 fov_y_degrees=45, image_width=640, image_height=480)
+    we = build_winged_edge(mesh)
+    rv = classify_ridges_and_valleys(we, cam, curvature_threshold=0.05)
+
+    valleys = [fe for fe in rv if "valley" in fe.kinds]
+    ridges = [fe for fe in rv if "ridge" in fe.kinds]
+    assert len(valleys) > 0 or len(ridges) > 0, "Saddle should have ridges or valleys"
+
+
+def test_no_ridges_on_cube():
+    """Cube has zero curvature → no ridges or valleys."""
+    we = build_winged_edge(make_cube())
+    cam = make_front_camera()
+    rv = classify_ridges_and_valleys(we, cam, curvature_threshold=0.05)
+    assert len(rv) == 0
+
+
+def test_ridges_in_viewmap():
+    """ViewMap builder with include_ridges_and_valleys=True."""
+    mesh = make_saddle_fan(segments=16)
+    cam = Camera(position=(0, 0.5, 2), target=(0, 0, 0), up=(0, 1, 0),
+                 fov_y_degrees=45, image_width=640, image_height=480)
+    we = build_winged_edge(mesh)
+
+    vm = compute_initial_view_edges(we, cam, include_border=True, include_silhouette=True,
+                                     include_ridges_and_valleys=True, curvature_threshold=0.05)
+    natures = {fe.nature for fe in vm.fedges}
+    assert "ridge" in natures or "valley" in natures
+
+
+def test_ridge_valley_threshold():
+    """Higher threshold should produce fewer edges."""
+    mesh = make_paraboloid(segments=16)
+    cam = Camera(position=(0, 0.5, 3), target=(0, 0, 0.5), up=(0, 1, 0),
+                 fov_y_degrees=45, image_width=640, image_height=480)
+    we = build_winged_edge(mesh)
+
+    rv_low = classify_ridges_and_valleys(we, cam, curvature_threshold=0.01)
+    rv_high = classify_ridges_and_valleys(we, cam, curvature_threshold=10.0)
+    assert len(rv_high) <= len(rv_low)

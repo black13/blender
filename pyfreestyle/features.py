@@ -252,3 +252,66 @@ def classify_suggestive_contours(
         )
 
     return features
+
+
+def classify_ridges_and_valleys(
+    winged_edge: WingedEdge,
+    camera: Camera,
+    *,
+    curvature_threshold: float = 0.05,
+    include_ridges: bool = True,
+    include_valleys: bool = True,
+) -> list[FeatureEdge]:
+    """Classify ridge and valley edges using principal curvature extrema.
+
+    A ridge is a convex crest where K1 > threshold at both vertices.
+    A valley is a concave groove where K2 < -threshold at both vertices.
+    Both adjacent faces must be front-facing.
+    """
+    shape = winged_edge.shape
+    mesh = _winged_edge_to_mesh(winged_edge)
+    principal_curvatures = estimate_principal_curvatures(mesh)
+
+    k1_by: dict[int, float] = {}
+    k2_by: dict[int, float] = {}
+    for pc in principal_curvatures:
+        k1_by[pc.vertex_index] = pc.max_value
+        k2_by[pc.vertex_index] = pc.min_value
+
+    face_front_facing: dict[int, bool] = {}
+    for wface in shape.faces:
+        view_dir = camera.view_direction_at(wface.center)
+        face_front_facing[wface.id] = dot(wface.normal, view_dir) > 0.0
+
+    features: list[FeatureEdge] = []
+    for wedge in shape.edges:
+        k1_a = k1_by.get(wedge.vertex_a, 0.0)
+        k1_b = k1_by.get(wedge.vertex_b, 0.0)
+        k2_a = k2_by.get(wedge.vertex_a, 0.0)
+        k2_b = k2_by.get(wedge.vertex_b, 0.0)
+
+        kinds: set[str] = set()
+        if include_ridges and k1_a >= curvature_threshold and k1_b >= curvature_threshold:
+            kinds.add("ridge")
+        if include_valleys and k2_a <= -curvature_threshold and k2_b <= -curvature_threshold:
+            kinds.add("valley")
+        if not kinds:
+            continue
+
+        face_ids = wedge.adjacent_face_ids
+        if not all(face_front_facing.get(fid, False) for fid in face_ids):
+            continue
+
+        va = shape.vertex(wedge.vertex_a)
+        vb = shape.vertex(wedge.vertex_b)
+        features.append(
+            FeatureEdge(
+                key=wedge.key,
+                vertices=wedge.vertex_ids,
+                points=(va.position, vb.position),
+                adjacent_faces=face_ids,
+                kinds=frozenset(kinds),
+            )
+        )
+
+    return features
