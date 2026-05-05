@@ -7,10 +7,12 @@ from pyfreestyle import (
     Camera,
     CameraSpec,
     ExpectedMeasurements,
+    FEdge,
     Mesh,
     PipelineSpec,
     PyFreestyleKit,
     SceneSource,
+    SVertex,
     WEdge,
     WFace,
     WingedEdge,
@@ -20,6 +22,7 @@ from pyfreestyle import (
     chains_to_pdf_bytes,
     classify_feature_edges,
     classify_feature_edges_we,
+    compute_initial_view_edges,
     cylinder,
     default_camera,
     describe_mesh,
@@ -36,6 +39,9 @@ from pyfreestyle import (
     build_winged_edge,
     verification_cases,
     write_walkthrough,
+    ViewEdge,
+    ViewMap,
+    ViewVertex,
 )
 from pyfreestyle.cli import main as cli_main
 
@@ -823,3 +829,187 @@ def test_winged_edge_build_vertex_to_faces():
 
     for v in we.shape.vertices:
         assert len(vf[v.id]) == 3  # cube: each vertex touches 3 faces
+
+
+# ---------------------------------------------------------------------------
+# ViewMap tests
+# ---------------------------------------------------------------------------
+
+def test_view_map_cube_silhouette_is_one_closed_chain():
+    mesh = make_cube()
+    we = build_winged_edge(mesh)
+    cam = make_front_camera()
+    vm = compute_initial_view_edges(we, cam, include_crease=False, include_edge_mark=False, include_border=False)
+
+    assert vm.total_fedges == 4
+    assert vm.total_view_edges == 1
+    assert vm.total_view_vertices == 0  # closed loop, no endpoints
+    ve = vm.view_edges[0]
+    assert ve.nature == "silhouette"
+    assert ve.edge_a != ve.edge_b  # multi-edge
+
+    # Verify chaining: walk from edge_a through next_edge
+    visited = []
+    fid = ve.edge_a
+    while fid is not None:
+        if fid in visited:
+            break
+        visited.append(fid)
+        fid = vm.fedges[fid].next_edge
+    assert len(visited) == 4
+    assert visited[0] == ve.edge_a
+    assert visited[-1] == ve.edge_b
+
+
+def test_view_map_svertices_match_projected_vertices():
+    mesh = make_cube()
+    we = build_winged_edge(mesh)
+    cam = make_front_camera()
+    vm = compute_initial_view_edges(we, cam)
+
+    assert len(vm.svertices) == 8
+    for sv in vm.svertices:
+        assert isinstance(sv, SVertex)
+        assert len(sv.point_3d) == 3
+        assert len(sv.point_2d) == 2
+        # All projected points must be inside the image (640×480)
+        assert 0 <= sv.point_2d[0] <= cam.image_width
+        assert 0 <= sv.point_2d[1] <= cam.image_height
+
+
+def test_view_map_fedges_have_correct_nature():
+    mesh = make_cube()
+    we = build_winged_edge(mesh)
+    cam = make_front_camera()
+    vm = compute_initial_view_edges(we, cam, include_border=False, include_crease=False, include_edge_mark=False)
+
+    for fe in vm.fedges:
+        assert isinstance(fe, FEdge)
+        assert fe.nature == "silhouette"
+        assert fe.vertex_a != fe.vertex_b
+        assert fe.mesh_edge_key is not None
+
+
+def test_view_map_no_features_yields_empty():
+    mesh = make_plane()
+    we = build_winged_edge(mesh)
+    cam = make_front_camera()
+    # Plane has no crease, silhouette, or border from front view? Wait, it's a single face so all edges are border.
+    # Let's test with no borders
+    vm = compute_initial_view_edges(we, cam, include_border=False, include_silhouette=False, include_crease=False, include_edge_mark=False)
+
+    assert vm.total_fedges == 0
+    assert vm.total_view_edges == 0
+    assert vm.total_view_vertices == 0
+
+
+def test_view_map_plane_borders_are_single_closed_chain():
+    mesh = make_plane()
+    we = build_winged_edge(mesh)
+    cam = make_front_camera()
+    vm = compute_initial_view_edges(we, cam, include_border=True, include_silhouette=False, include_crease=False, include_edge_mark=False)
+
+    assert vm.total_fedges == 4
+    # All 4 border edges of the plane should chain into 1 closed loop
+    assert vm.total_view_edges == 1
+    assert vm.total_view_vertices == 0  # closed loop
+
+
+def test_view_map_crease_splits_at_corners():
+    mesh = make_cube()
+    we = build_winged_edge(mesh)
+    cam = make_front_camera()
+    vm = compute_initial_view_edges(we, cam, include_border=False, include_silhouette=False, include_crease=True, include_edge_mark=False, crease_angle_degrees=30)
+
+    # 12 crease edges on cube, chained into multiple ViewEdges
+    # because cube corners have degree 3
+    assert vm.total_fedges == 12
+    assert vm.total_view_edges >= 4  # at least some multi-edge chains
+    assert vm.total_view_edges <= 12  # at most one per edge
+    # All are crease
+    for ve in vm.view_edges:
+        assert ve.nature == "crease"
+
+
+def test_view_map_view_edges_are_valid():
+    mesh = make_cube()
+    we = build_winged_edge(mesh)
+    cam = make_front_camera()
+    vm = compute_initial_view_edges(we, cam)
+
+    for ve in vm.view_edges:
+        assert isinstance(ve, ViewEdge)
+        assert 0 <= ve.edge_a < vm.total_fedges
+        assert 0 <= ve.edge_b < vm.total_fedges
+        assert ve.nature in ("silhouette", "border", "crease", "edge_mark")
+        # Every FEdge in a ViewEdge must reference it back
+        fid = ve.edge_a
+        seen = set()
+        while fid is not None and fid not in seen:
+            seen.add(fid)
+            assert vm.fedges[fid].view_edge == ve.id
+            fid = vm.fedges[fid].next_edge
+
+
+def test_view_map_fedges_reference_view_vertices():
+    mesh = make_cube()
+    we = build_winged_edge(mesh)
+    cam = make_front_camera()
+    vm = compute_initial_view_edges(we, cam, include_border=False, include_silhouette=False, include_crease=True, include_edge_mark=False, crease_angle_degrees=30)
+
+    for ve in vm.view_edges:
+        assert ve.vertex_a < len(vm.view_vertices) if vm.view_vertices else True
+        assert ve.vertex_b < len(vm.view_vertices) if vm.view_vertices else True
+
+
+def test_view_map_count_matches_feature_edges():
+    mesh = make_cube()
+    we = build_winged_edge(mesh)
+    cam = make_front_camera()
+
+    for include_border in (True, False):
+        for include_silhouette in (True, False):
+            for include_crease in (True, False):
+                fe = classify_feature_edges_we(we, cam,
+                    include_border=include_border, include_silhouette=include_silhouette,
+                    include_crease=include_crease, include_edge_mark=False, crease_angle_degrees=30)
+                vm = compute_initial_view_edges(we, cam,
+                    include_border=include_border, include_silhouette=include_silhouette,
+                    include_crease=include_crease, include_edge_mark=False, crease_angle_degrees=30)
+                assert vm.total_fedges == len(fe), f"border={include_border} sil={include_silhouette} crease={include_crease}"
+
+
+def test_view_map_camera_stored():
+    mesh = make_cube()
+    we = build_winged_edge(mesh)
+    cam = make_front_camera()
+    vm = compute_initial_view_edges(we, cam)
+
+    assert vm.camera is cam
+    assert vm.camera.position == cam.position
+
+
+def test_view_map_view_shape_stores_references():
+    mesh = make_cube()
+    we = build_winged_edge(mesh)
+    cam = make_front_camera()
+    vm = compute_initial_view_edges(we, cam)
+
+    assert len(vm.view_shapes) == 1
+    vs = vm.view_shapes[0]
+    assert vs.name == we.shape.name
+    assert vs.id == 0
+    assert len(vs.edge_ids) == vm.total_view_edges
+
+
+def test_view_map_edge_mark_preserved():
+    mesh = make_cube(edge_marks=((4, 5),))
+    we = build_winged_edge(mesh)
+    cam = make_front_camera()
+    vm = compute_initial_view_edges(we, cam, include_border=False, include_silhouette=False, include_crease=False, include_edge_mark=True)
+
+    # Only the one marked edge should appear
+    assert vm.total_fedges == 1
+    fe = vm.fedges[0]
+    assert fe.nature == "edge_mark"
+    assert fe.mesh_edge_key == (4, 5) or fe.mesh_edge_key == (5, 4)

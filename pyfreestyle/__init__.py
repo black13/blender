@@ -17,6 +17,15 @@ from .shapes import cylinder, extrude_polygon, hollow_prism, regular_ngon, regul
 from .specs import CameraSpec, ExpectedMeasurements, PipelineSpec, SceneSource
 from .stl import load_stl, mesh_from_stl_bytes
 from .verification import VerificationCase, verification_cases
+from .view_map import (
+    FEdge,
+    SVertex,
+    ViewEdge,
+    ViewMap,
+    ViewShape,
+    ViewVertex,
+    compute_initial_view_edges,
+)
 from .walkthrough import WalkthroughReport, build_walkthrough_report, write_walkthrough
 from .winged_edge import (
     WEdge,
@@ -33,6 +42,7 @@ __all__ = [
     "Chain",
     "ExpectedMeasurements",
     "ExtractionResult",
+    "FEdge",
     "FeatureEdge",
     "LayerSpec",
     "Mesh",
@@ -41,6 +51,7 @@ __all__ = [
     "ProjectionMode",
     "PyFreestyleKit",
     "SceneSource",
+    "SVertex",
     "WEdge",
     "WFace",
     "WingedEdge",
@@ -51,6 +62,7 @@ __all__ = [
     "chains_to_pdf_bytes_layered",
     "classify_feature_edges",
     "classify_feature_edges_we",
+    "compute_initial_view_edges",
     "cylinder",
     "default_camera",
     "describe_mesh",
@@ -66,6 +78,10 @@ __all__ = [
     "regular_ngon",
     "regular_prism",
     "VerificationCase",
+    "ViewEdge",
+    "ViewMap",
+    "ViewShape",
+    "ViewVertex",
     "WalkthroughReport",
     "build_winged_edge",
     "build_walkthrough_report",
