@@ -15,6 +15,115 @@
         "--projection",
         "orthographic"
       ]
+    },
+    {
+      "name": "Pytest: Current File",
+      "type": "debugpy",
+      "request": "launch",
+      "module": "pytest",
+      "cwd": "${workspaceFolder}",
+      "console": "integratedTerminal",
+      "justMyCode": false,
+      "args": [
+        "-v",
+        "-s",
+        "${file}"
+      ]
+    },
+    {
+      "name": "Pytest: ViewMap Tests",
+      "type": "debugpy",
+      "request": "launch",
+      "module": "pytest",
+      "cwd": "${workspaceFolder}",
+      "console": "integratedTerminal",
+      "justMyCode": false,
+      "args": [
+        "-v",
+        "-s",
+        "tests/test_pyfreestyle.py",
+        "-k",
+        "view_map"
+      ]
+    },
+    {
+      "name": "Pytest: Winged-Edge Tests",
+      "type": "debugpy",
+      "request": "launch",
+      "module": "pytest",
+      "cwd": "${workspaceFolder}",
+      "console": "integratedTerminal",
+      "justMyCode": false,
+      "args": [
+        "-v",
+        "-s",
+        "tests/test_pyfreestyle.py",
+        "-k",
+        "winged_edge"
+      ]
+    },
+    {
+      "name": "Pytest: All pyfreestyle",
+      "type": "debugpy",
+      "request": "launch",
+      "module": "pytest",
+      "cwd": "${workspaceFolder}",
+      "console": "integratedTerminal",
+      "justMyCode": false,
+      "args": [
+        "-v",
+        "-s",
+        "tests/test_pyfreestyle.py"
+      ]
+    },
+    {
+      "name": "Pipeline Inspector: Cube",
+      "type": "debugpy",
+      "request": "launch",
+      "program": "${workspaceFolder}/tools/pyfreestyle_pipeline_inspector.py",
+      "cwd": "${workspaceFolder}",
+      "console": "integratedTerminal",
+      "justMyCode": false,
+      "args": [
+        "cube",
+        "--steps",
+        "mesh,winged_edge,features,silhouette,viewmap,render",
+        "--output",
+        "${workspaceFolder}/output/pyfreestyle/inspector"
+      ]
+    },
+    {
+      "name": "Pipeline Inspector: Hollow Prism",
+      "type": "debugpy",
+      "request": "launch",
+      "program": "${workspaceFolder}/tools/pyfreestyle_pipeline_inspector.py",
+      "cwd": "${workspaceFolder}",
+      "console": "integratedTerminal",
+      "justMyCode": false,
+      "args": [
+        "hollow_square_prism",
+        "--steps",
+        "mesh,winged_edge,features,silhouette,viewmap,render",
+        "--output",
+        "${workspaceFolder}/output/pyfreestyle/inspector"
+      ]
+    },
+    {
+      "name": "Pipeline Inspector: Interactive",
+      "type": "debugpy",
+      "request": "launch",
+      "program": "${workspaceFolder}/tools/pyfreestyle_pipeline_inspector.py",
+      "cwd": "${workspaceFolder}",
+      "console": "integratedTerminal",
+      "justMyCode": false,
+      "args": [
+        "cube",
+        "--steps",
+        "all",
+        "--pause",
+        "--output",
+        "${workspaceFolder}/output/pyfreestyle/inspector"
+      ]
     }
   ]
 }
