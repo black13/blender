@@ -8,7 +8,7 @@ from .curvature import (
     estimate_principal_curvatures,
     radial_curvature,
 )
-from .features import FeatureEdge, classify_feature_edges, classify_feature_edges_we
+from .features import FeatureEdge, classify_feature_edges, classify_feature_edges_we, classify_suggestive_contours
 from .grid import Grid, Triangle, triangulate_winged_edge
 from .kit import PyFreestyleKit, starter_kit
 from .mesh import Mesh
@@ -66,6 +66,7 @@ __all__ = [
     "chains_to_pdf_bytes_layered",
     "classify_feature_edges",
     "classify_feature_edges_we",
+    "classify_suggestive_contours",
     "compute_edges_visibility",
     "compute_initial_view_edges",
     "cylinder",

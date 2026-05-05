@@ -25,7 +25,7 @@ from dataclasses import dataclass
 
 from .camera import Camera
 from .chaining import chain_feature_edges
-from .features import FeatureEdge, classify_feature_edges_we
+from .features import FeatureEdge, classify_feature_edges_we, classify_suggestive_contours
 from .geom import Vec2, Vec3, dot
 from .mesh import EdgeKey
 from .winged_edge import WingedEdge
@@ -211,6 +211,8 @@ def compute_initial_view_edges(
     include_silhouette: bool = True,
     include_crease: bool = True,
     include_edge_mark: bool = True,
+    include_suggestive_contours: bool = False,
+    dkr_threshold: float = 0.0,
 ) -> ViewMap:
     """Build the initial ViewMap from a WingedEdge and camera.
 
@@ -249,6 +251,14 @@ def compute_initial_view_edges(
         include_crease=include_crease,
         include_edge_mark=include_edge_mark,
     )
+
+    if include_suggestive_contours:
+        sc_edges = classify_suggestive_contours(
+            winged_edge,
+            camera,
+            dkr_threshold=dkr_threshold,
+        )
+        feature_edges.extend(sc_edges)
 
     if not feature_edges:
         return ViewMap(

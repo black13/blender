@@ -24,6 +24,7 @@ from pyfreestyle import (
     chains_to_pdf_bytes,
     classify_feature_edges,
     classify_feature_edges_we,
+    classify_suggestive_contours,
     compute_edges_visibility,
     compute_initial_view_edges,
     cylinder,
@@ -1134,3 +1135,77 @@ def test_visibility_view_map_preserved():
     assert vm2.total_view_edges == vm.total_view_edges
     assert len(vm2.svertices) == len(vm.svertices)
     assert vm2.camera is vm.camera
+
+
+# ---------------------------------------------------------------------------
+# Suggestive contour tests
+# ---------------------------------------------------------------------------
+
+def make_saddle_fan(radius=1.0, segments=16):
+    """Fan-triangulated saddle: z = 0.5 * (x² - y²)."""
+    import math
+    vertices = [(0, 0, 0)]
+    for i in range(segments):
+        ang = 2 * math.pi * i / segments
+        x = radius * math.cos(ang)
+        y = radius * math.sin(ang)
+        z = 0.5 * (x * x - y * y)
+        vertices.append((x, y, z))
+    faces = [(0, i + 1, (i + 1) % segments + 1) for i in range(segments)]
+    return Mesh(vertices=tuple(vertices), faces=tuple(faces))
+
+
+def test_suggestive_contours_on_saddle():
+    """Saddle has both positive and negative radial curvature → Kr zero-crossings."""
+    mesh = make_saddle_fan(segments=16)
+    cam = Camera(position=(0, 0.5, 2), target=(0, 0, 0), up=(0, 1, 0),
+                 fov_y_degrees=45, image_width=640, image_height=480)
+    we = build_winged_edge(mesh)
+    sc = classify_suggestive_contours(we, cam)
+
+    # Saddle should produce Kr sign changes at several edges
+    assert len(sc) > 0
+    for fe in sc:
+        assert fe.kinds == frozenset({"suggestive_contour"})
+
+
+def test_suggestive_contours_cube_none():
+    """Cube has planar faces → zero curvature → no zero crossings."""
+    we = build_winged_edge(make_cube())
+    cam = make_front_camera()
+    sc = classify_suggestive_contours(we, cam)
+
+    # Flat faces have Kr=0 everywhere, no sign change
+    assert len(sc) == 0
+
+
+def test_suggestive_contours_in_viewmap():
+    """compute_initial_view_edges with include_suggestive_contours=True."""
+    mesh = make_saddle_fan(segments=16)
+    cam = Camera(position=(0, 0.5, 2), target=(0, 0, 0), up=(0, 1, 0),
+                 fov_y_degrees=45, image_width=640, image_height=480)
+    we = build_winged_edge(mesh)
+
+    vm_no_sc = compute_initial_view_edges(we, cam, include_border=True, include_silhouette=True, include_suggestive_contours=False)
+    vm_sc = compute_initial_view_edges(we, cam, include_border=True, include_silhouette=True, include_suggestive_contours=True)
+
+    # With suggestive contours we should have more FEdges
+    assert vm_sc.total_fedges > vm_no_sc.total_fedges
+
+    # Check that some FEdges have the suggestive_contour nature
+    sc_natures = {fe.nature for fe in vm_sc.fedges}
+    assert "suggestive_contour" in sc_natures
+
+
+def test_suggestive_contours_dkr_filter():
+    """High dkr_threshold should reduce edge count."""
+    mesh = make_saddle_fan(segments=16)
+    cam = Camera(position=(0, 0.5, 2), target=(0, 0, 0), up=(0, 1, 0),
+                 fov_y_degrees=45, image_width=640, image_height=480)
+    we = build_winged_edge(mesh)
+
+    sc_all = classify_suggestive_contours(we, cam, dkr_threshold=0.0)
+    sc_filtered = classify_suggestive_contours(we, cam, dkr_threshold=100.0)
+
+    # High threshold should filter out more edges
+    assert len(sc_filtered) <= len(sc_all)
