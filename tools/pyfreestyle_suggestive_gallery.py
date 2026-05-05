@@ -28,42 +28,54 @@ from pyfreestyle import (
 )
 
 
-def sphere(segments=24) -> Mesh:
-    """UV sphere: triangle fans at poles, quad strips in between."""
-    lats = max(2, segments // 2)
-    lons = segments
+def icosphere(subdivisions: int = 3) -> Mesh:
+    """Geodesic sphere via subdivided icosahedron. All faces equal area, no poles.
 
-    verts: list[tuple[float, float, float]] = []
-    # North pole
-    verts.append((0.0, 0.0, 1.0))
-    # Rings
-    for j in range(1, lats):
-        phi = math.pi * j / lats
-        sin_p, cos_p = math.sin(phi), math.cos(phi)
-        for i in range(lons):
-            theta = 2.0 * math.pi * i / lons
-            verts.append((sin_p * math.cos(theta), sin_p * math.sin(theta), cos_p))
-    # South pole
-    verts.append((0.0, 0.0, -1.0))
+    Subdivisions 0 = icosahedron (20 faces), 1 = 80 faces, 2 = 320, 3 = 1280, etc.
+    """
+    phi = (1 + math.sqrt(5)) / 2
+    raw_verts = [
+        (-1, phi, 0), (1, phi, 0), (-1, -phi, 0), (1, -phi, 0),
+        (0, -1, phi), (0, 1, phi), (0, -1, -phi), (0, 1, -phi),
+        (phi, 0, -1), (phi, 0, 1), (-phi, 0, -1), (-phi, 0, 1),
+    ]
+    verts = []
+    for v in raw_verts:
+        mag = math.sqrt(v[0] ** 2 + v[1] ** 2 + v[2] ** 2)
+        verts.append((v[0] / mag, v[1] / mag, v[2] / mag))
 
-    faces: list[tuple[int, ...]] = []
-    # North pole fan
-    for i in range(lons):
-        ni = (i + 1) % lons
-        faces.append((0, 1 + ni, 1 + i))
-    # Equatorial quads
-    for j in range(lats - 2):
-        base = 1 + j * lons
-        next_base = base + lons
-        for i in range(lons):
-            ni = (i + 1) % lons
-            faces.append((base + i, base + ni, next_base + ni, next_base + i))
-    # South pole fan
-    south = len(verts) - 1
-    last_ring_start = 1 + (lats - 2) * lons
-    for i in range(lons):
-        ni = (i + 1) % lons
-        faces.append((last_ring_start + i, last_ring_start + ni, south))
+    faces: list[tuple[int, int, int]] = [
+        (0, 11, 5), (0, 5, 1), (0, 1, 7), (0, 7, 10), (0, 10, 11),
+        (1, 5, 9), (5, 11, 4), (11, 10, 2), (10, 7, 6), (7, 1, 8),
+        (3, 9, 4), (3, 4, 2), (3, 2, 6), (3, 6, 8), (3, 8, 9),
+        (4, 9, 5), (2, 4, 11), (6, 2, 10), (8, 6, 7), (9, 8, 1),
+    ]
+
+    for _ in range(subdivisions):
+        new_verts = list(verts)
+        mid_cache: dict[tuple[int, int], int] = {}
+        new_faces: list[tuple[int, int, int]] = []
+
+        def midpoint(a: int, b: int) -> int:
+            key = (min(a, b), max(a, b))
+            if key in mid_cache:
+                return mid_cache[key]
+            va, vb = new_verts[a], new_verts[b]
+            mid = ((va[0] + vb[0]) / 2, (va[1] + vb[1]) / 2, (va[2] + vb[2]) / 2)
+            mag = math.sqrt(mid[0] ** 2 + mid[1] ** 2 + mid[2] ** 2)
+            idx = len(new_verts)
+            new_verts.append((mid[0] / mag, mid[1] / mag, mid[2] / mag))
+            mid_cache[key] = idx
+            return idx
+
+        for a, b, c in faces:
+            ab = midpoint(a, b)
+            bc = midpoint(b, c)
+            ca = midpoint(c, a)
+            new_faces.extend([(a, ab, ca), (b, bc, ab), (c, ca, bc), (ab, bc, ca)])
+
+        verts = new_verts
+        faces = new_faces
 
     return Mesh(vertices=tuple(verts), faces=tuple(faces))
 
@@ -201,21 +213,21 @@ def render_all(output_dir: str = "/tmp/pyfreestyle_gallery") -> None:
                  fov_y_degrees=45, image_width=800, image_height=800)
     render_shape("torus_angle", t, cam, out)
 
-    # --- Sphere: suggestive contours form concentric circles ---
-    print("\n--- SPHERE ---")
-    s = sphere(segments=24)
+    # --- Icosphere (geodesic sphere) ---
+    print("\n--- ICOSPHERE ---")
+    ico = icosphere(subdivisions=3)
+
+    # Note: a sphere has uniform positive curvature (K>0 everywhere),
+    # so radial curvature Kr never crosses zero.  On a perfect sphere,
+    # Kr = 0 only at the silhouette rim itself — there is no separate
+    # suggestive contour region.  Zero SC is the correct result.
     cam = Camera(position=(0, 0, 3.5), target=(0, 0, 0), up=(0, 1, 0),
                  fov_y_degrees=45, image_width=800, image_height=800)
-    render_shape("sphere_front", s, cam, out)
+    render_shape("icosphere_front", ico, cam, out)
 
     cam = Camera(position=(2.5, 1.5, 2.0), target=(0, 0, 0), up=(0, 1, 0),
                  fov_y_degrees=45, image_width=800, image_height=800)
-    render_shape("sphere_angle", s, cam, out)
-
-    # Close-up: narrow FOV shows more suggestives
-    cam = Camera(position=(0, 0.3, 2.0), target=(0, 0, 0), up=(0, 1, 0),
-                 fov_y_degrees=20, image_width=800, image_height=800)
-    render_shape("sphere_closeup", s, cam, out)
+    render_shape("icosphere_angle", ico, cam, out)
 
     # --- Wavy surface ---
     print("\n--- WAVY SURFACE ---")
