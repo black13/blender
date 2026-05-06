@@ -44,7 +44,7 @@ sm = style.StyleModule(name="visible")
 sm.select(style.QuantitativeInvisibilityUP1D(0))
 sm.shade(style.ConstantThicknessShader(0.4))
 sm.shade(style.ConstantColorShader(0, 0, 0))
-strokes = sm.execute(vm, bezier_fit=True)
+strokes = sm.execute(vm)
 
 visible = sum(1 for ve in vm.view_edges if ve.qi == 0)
 hidden = sum(1 for ve in vm.view_edges if ve.qi > 0)
