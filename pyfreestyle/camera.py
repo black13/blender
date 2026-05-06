@@ -22,12 +22,16 @@ class Camera:
     image_height: int
     projection: ProjectionMode = "perspective"
     orthographic_height: float | None = None
+    paper_width_mm: float = 210.0   # A4
+    paper_height_mm: float = 297.0  # A4
 
     def __post_init__(self) -> None:
         if self.projection not in {"perspective", "orthographic"}:
             raise ValueError(f"unsupported projection: {self.projection}")
         if self.image_width <= 0 or self.image_height <= 0:
             raise ValueError("image dimensions must be positive")
+        if self.paper_width_mm <= 0 or self.paper_height_mm <= 0:
+            raise ValueError("paper dimensions must be positive")
 
     @cached_property
     def forward(self) -> Vec3:
@@ -81,3 +85,19 @@ class Camera:
         screen_x = (ndc_x + 1.0) * 0.5 * self.image_width
         screen_y = (1.0 - (ndc_y + 1.0) * 0.5) * self.image_height
         return (screen_x, screen_y)
+
+    def px_to_mm_x(self, px: float) -> float:
+        """Convert pixel x coordinate to physical mm."""
+        return px / float(self.image_width) * self.paper_width_mm
+
+    def px_to_mm_y(self, px: float) -> float:
+        """Convert pixel y coordinate to physical mm."""
+        return px / float(self.image_height) * self.paper_height_mm
+
+    def mm_to_px_x(self, mm: float) -> float:
+        """Convert physical mm to pixel x coordinate."""
+        return mm / self.paper_width_mm * float(self.image_width)
+
+    def mm_to_px_y(self, mm: float) -> float:
+        """Convert physical mm to pixel y coordinate."""
+        return mm / self.paper_height_mm * float(self.image_height)

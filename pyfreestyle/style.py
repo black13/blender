@@ -407,6 +407,27 @@ class JitterShader(Shader):
             sv.point = (x + dx, y + dy)
 
 
+class TextureThicknessShader(Shader):
+    """Modulate stroke thickness by a 1D texture pattern.
+
+    Mirrors the C++ ThicknessVariationPatternShader.  The texture is
+    sampled at each vertex's normalized curvilinear position t ∈ [0, 1].
+    """
+
+    def __init__(
+        self,
+        texture: "StrokeTexture",
+        min_thickness: float = 0.3,
+        max_thickness: float = 3.0,
+    ) -> None:
+        self._texture = texture
+        self._min = min_thickness
+        self._max = max_thickness
+
+    def shade(self, stroke: Stroke) -> None:
+        self._texture.apply_to_stroke(stroke, self._min, self._max)
+
+
 # ---------------------------------------------------------------------------
 # StyleModule — composes predicates + shaders into a complete pipeline
 # ---------------------------------------------------------------------------
@@ -572,6 +593,11 @@ def strokes_to_layered_pdf(
     from .chaining import Chain
     from .mesh import Mesh
 
+    # Convert pixel stroke coordinates to physical mm
+    scale_x = camera.paper_width_mm / camera.image_width
+    scale_y = camera.paper_height_mm / camera.image_height
+    mm_to_pt = 72.0 / 25.4  # mm → PDF points
+
     # Group strokes by color
     color_groups: dict[tuple[int, int, int], list[Stroke]] = {}
     for stroke in strokes:
@@ -587,12 +613,12 @@ def strokes_to_layered_pdf(
         g = g8 / 255.0
         b_ = b8 / 255.0
 
-        # Average thickness in this group
+        # Average thickness — now in mm, convert to PDF points
         avg_t = sum(sv.thickness for s in group for sv in s.vertices) / max(1, sum(len(s.vertices) for s in group))
-        stroke_w = max(0.3, avg_t)
+        stroke_w_pt = max(0.1, avg_t * mm_to_pt)
 
         commands.extend((
-            f"{_format_number(stroke_w)} w",
+            f"{_format_number(stroke_w_pt)} w",
             "1 J", "1 j",
             f"{_format_number(r)} {_format_number(g)} {_format_number(b_)} RG",
         ))
@@ -601,14 +627,18 @@ def strokes_to_layered_pdf(
             if len(stroke.vertices) < 2:
                 continue
             first = stroke.vertices[0]
-            commands.append(f"{_format_number(first.point[0])} {_format_number(float(camera.image_height) - first.point[1])} m")
+            y_mm = camera.paper_height_mm - first.point[1] * scale_y
+            commands.append(f"{_format_number(first.point[0] * scale_x * mm_to_pt)} {_format_number(y_mm * mm_to_pt)} m")
             for sv in stroke.vertices[1:]:
-                commands.append(f"{_format_number(sv.point[0])} {_format_number(float(camera.image_height) - sv.point[1])} l")
+                y_mm = camera.paper_height_mm - sv.point[1] * scale_y
+                commands.append(f"{_format_number(sv.point[0] * scale_x * mm_to_pt)} {_format_number(y_mm * mm_to_pt)} l")
             if stroke.is_closed:
                 commands.append("h")
             commands.append("S")
 
     content = ("\n".join(commands) + "\n").encode("ascii")
-    pdf = _build_pdf(content, width=camera.image_width, height=camera.image_height)
+    page_w_pt = camera.paper_width_mm * mm_to_pt
+    page_h_pt = camera.paper_height_mm * mm_to_pt
+    pdf = _build_pdf(content, width=page_w_pt, height=page_h_pt)
     with open(path, "wb") as f:
         f.write(pdf)

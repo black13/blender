@@ -42,9 +42,11 @@ from .style import (
     StrokeVertex,
     StyleModule,
     TaperedThicknessShader,
+    TextureThicknessShader,
     TrueUP1D,
     strokes_to_layered_pdf,
 )
+from .textures import StrokeTexture, burin_taper, needle_point, random_grain, roulette_wheel, wave_pattern
 from .verification import VerificationCase, verification_cases
 from .view_map import (
     FEdge,
@@ -113,8 +115,8 @@ __all__ = [
     "Shader",
     "starter_kit",
     "Stroke",
+    "StrokeTexture",
     "StrokeVertex",
-    "strokes_to_layered_pdf",
     "StyleModule",
     "SVertex",
     "TaperedThicknessShader",

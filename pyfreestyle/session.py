@@ -46,10 +46,12 @@ def default_camera(
     target: tuple[float, float, float] = (0.0, 0.0, 0.0),
     up: tuple[float, float, float] = (0.0, 1.0, 0.0),
     fov_y_degrees: float = 45.0,
-    image_width: int = 800,
-    image_height: int = 600,
+    image_width: int = 595,
+    image_height: int = 842,
     projection: str = "perspective",
     orthographic_height: float | None = None,
+    paper_width_mm: float = 210.0,
+    paper_height_mm: float = 297.0,
 ) -> Camera:
     return Camera(
         position=position,
@@ -60,6 +62,8 @@ def default_camera(
         image_height=image_height,
         projection=projection,
         orthographic_height=orthographic_height,
+        paper_width_mm=paper_width_mm,
+        paper_height_mm=paper_height_mm,
     )
 
 
