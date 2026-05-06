@@ -85,8 +85,7 @@ for wface in shape.faces:
     # Facet shade: closer to light = brighter = fewer/thinner lines
     n_dot_l = max(0.0, dot(wface.normal, light_dir))
     shade = 1.0 - n_dot_l
-    if shade < 0.05:
-        continue
+    shade = max(0.08, shade)  # minimum shade — every visible facet gets lines
 
     # Shadow check: cast ray from facet center toward light
     origin = add(wface.center, mul(wface.normal, 1e-4))
