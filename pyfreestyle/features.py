@@ -7,7 +7,7 @@ from typing import overload
 
 from .camera import Camera
 from .curvature import PrincipalCurvature, estimate_principal_curvatures, radial_curvature
-from .geom import Vec3, angle_degrees, dot, sub
+from .geom import Vec3, angle_degrees, dot, length, mul, normalize, sub
 from .mesh import EdgeKey, Mesh
 from .winged_edge import WingedEdge, compute_vertex_curvatures
 
@@ -188,16 +188,28 @@ def classify_suggestive_contours(
     # Step 1: Compute curvatures from the winged-edge directly
     curvatures = compute_vertex_curvatures(shape)
 
-    # Step 2: Compute Kr at each vertex
+    # Step 2: Compute Kr at each vertex and dKr (gradient magnitude estimate)
     kr_by_vertex: dict[int, float] = {}
+    dkr_by_vertex: dict[int, float] = {}
     for wv in shape.vertices:
         pc = curvatures.get(wv.id)
         if pc is not None:
             view_dir = camera.view_direction_at(pc.point)
             kr = radial_curvature(pc, view_dir)
             kr_by_vertex[wv.id] = kr
+            # Estimate |grad(Kr)|: project view dir into tangent plane
+            view_tan = sub(view_dir, mul(pc.normal, dot(view_dir, pc.normal)))
+            v_tan_len = length(view_tan)
+            if v_tan_len > 1e-10:
+                view_tan = normalize(view_tan)
+                cos_theta = dot(view_tan, pc.max_direction)
+                sin_theta = dot(view_tan, pc.min_direction)
+                dkr_by_vertex[wv.id] = abs(pc.max_value * cos_theta * cos_theta) + abs(pc.min_value * sin_theta * sin_theta)
+            else:
+                dkr_by_vertex[wv.id] = 0.0
         else:
             kr_by_vertex[wv.id] = 0.0
+            dkr_by_vertex[wv.id] = 0.0
 
     # Step 3: Precompute front-facing flags
     face_front_facing: dict[int, bool] = {}
@@ -220,14 +232,21 @@ def classify_suggestive_contours(
         if not all(face_front_facing.get(fid, False) for fid in face_ids):
             continue
 
-        # DKr: crude check — the slope across the edge
-        va_pos = shape.vertex(wedge.vertex_a).position
-        vb_pos = shape.vertex(wedge.vertex_b).position
-        edge_len_sq = ((vb_pos[0] - va_pos[0]) ** 2 + (vb_pos[1] - va_pos[1]) ** 2 + (vb_pos[2] - va_pos[2]) ** 2)
-        if edge_len_sq > 0.0:
-            dkr_approx = abs(kr_b - kr_a) / (edge_len_sq ** 0.5)
-            if dkr_approx < dkr_threshold * 0.5:
-                continue
+        # DKr: check derivative magnitude at the zero-crossing point.
+        # Use weighted average of per-vertex dKr, mirroring the C++
+        # FEdgeXDetector approach (kr_derivative_epsilon).
+        dkr_a = dkr_by_vertex.get(wedge.vertex_a, 0.0)
+        dkr_b = dkr_by_vertex.get(wedge.vertex_b, 0.0)
+        # Zero-crossing parameter t (where Kr=0 along the edge)
+        kr_sum = abs(kr_a - kr_b)
+        if kr_sum > 1e-10:
+            t = -kr_a / (kr_b - kr_a)
+            t = max(0.0, min(1.0, t))
+        else:
+            t = 0.5
+        dkr_interp = t * dkr_a + (1.0 - t) * dkr_b
+        if dkr_interp < dkr_threshold:
+            continue
 
         # Not already a silhouette
         all_front = all(face_front_facing.get(fid, False) for fid in face_ids)
@@ -316,4 +335,34 @@ def classify_ridges_and_valleys(
             )
         )
 
+    return features
+
+
+def classify_material_boundaries(winged_edge: WingedEdge) -> list[FeatureEdge]:
+    """Find edges between faces with different material indices.
+
+    A material boundary edge separates two faces assigned to different
+    materials.  These edges should be drawn when the user wants to see
+    the seams between material regions.
+    """
+    shape = winged_edge.shape
+
+    features: list[FeatureEdge] = []
+    for wedge in shape.edges:
+        face_ids = wedge.adjacent_face_ids
+        if len(face_ids) != 2:
+            continue
+        fa, fb = face_ids
+        if shape.face(fa).material_index != shape.face(fb).material_index:
+            va = shape.vertex(wedge.vertex_a)
+            vb = shape.vertex(wedge.vertex_b)
+            features.append(
+                FeatureEdge(
+                    key=wedge.key,
+                    vertices=wedge.vertex_ids,
+                    points=(va.position, vb.position),
+                    adjacent_faces=face_ids,
+                    kinds=frozenset({"material_boundary"}),
+                )
+            )
     return features

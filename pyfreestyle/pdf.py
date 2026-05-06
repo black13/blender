@@ -6,6 +6,7 @@ from dataclasses import dataclass
 
 from .camera import Camera
 from .chaining import Chain
+from .geom import Vec3, add, cross, dot, length, mul, normalize, sub
 from .mesh import Mesh
 
 
@@ -25,6 +26,65 @@ def _parse_hex_color(stroke: str) -> tuple[float, float, float]:
         int(stroke[3:5], 16) / 255.0,
         int(stroke[5:7], 16) / 255.0,
     )
+
+
+def _triangulate_mesh(mesh: Mesh) -> tuple[list, dict[int, list[int]]]:
+    """Fan-triangulate mesh faces; return (triangles, face_id → tri_indices)."""
+    from .grid import Triangle
+    triangles = []
+    face_tri_map: dict[int, list[int]] = {}
+    tri_idx = 0
+    for face_id, face in enumerate(mesh.faces):
+        v0 = mesh.vertices[face[0]]
+        face_tri_map[face_id] = []
+        for i in range(1, len(face) - 1):
+            v1 = mesh.vertices[face[i]]
+            v2 = mesh.vertices[face[i + 1]]
+            n = normalize(cross(sub(v1, v0), sub(v2, v0)))
+            triangles.append(Triangle(v0, v1, v2, n))
+            face_tri_map[face_id].append(tri_idx)
+            tri_idx += 1
+    return triangles, face_tri_map
+
+
+def face_visibility(
+    mesh: Mesh,
+    camera: Camera,
+    *,
+    grid_cell_size: float | None = None,
+) -> dict[int, int]:
+    """Return QI (occlusion count) for every front-facing face.
+
+    QI=0 means the face centroid has a clear line of sight to the camera.
+    QI>0 means that many triangles occlude it.  Back-facing faces are omitted.
+
+    Ray is cast from each face centroid (offset along its normal to avoid
+    self-intersection) toward the camera through the mesh triangle grid.
+    """
+    from .grid import Grid
+
+    triangles, face_tri_map = _triangulate_mesh(mesh)
+    grid = Grid(triangles, cell_size=grid_cell_size)
+
+    result: dict[int, int] = {}
+    for face_id, (normal, center) in enumerate(zip(mesh.face_normals, mesh.face_centers)):
+        if not camera.is_front_facing(center, normal):
+            continue
+        ray_dir = sub(camera.position, center)
+        ray_len = length(ray_dir)
+        if ray_len < 1e-10:
+            result[face_id] = 0
+            continue
+
+        # Push origin off the surface so we don't self-intersect
+        origin = add(center, mul(normal, 1e-4))
+        exclude = set(face_tri_map[face_id])
+
+        hits = grid.ray_cast(origin, ray_dir, ray_len)
+        qi = sum(1 for t, ti in hits if ti not in exclude)
+        result[face_id] = qi
+
+    return result
 
 
 @dataclass(frozen=True)
@@ -50,6 +110,52 @@ class FaceFillSpec:
     fill: str
     stroke: str | None = None
     stroke_width: float = 0.5
+
+
+def shade_faces(
+    mesh: Mesh,
+    camera: Camera,
+    light_dir: Vec3 | None = None,
+    *,
+    ambient: float = 0.15,
+    dark: str = "#1a1a1a",
+    light: str = "#f0f0f0",
+) -> list[FaceFillSpec]:
+    """Return depth-sorted, back-face-culled FaceFillSpec list for flat shading.
+
+    Faces pointing away from the camera are excluded. The list is ordered
+    back-to-front (painter's algorithm) so chains_to_pdf_with_faces() produces
+    correct overlap. Partial occlusion between faces is resolved by draw order,
+    not ray-casting — use face_visibility() for line visibility (QI) instead.
+
+    light_dir: world-space direction FROM the surface TOWARD the light (defaults to
+    the direction from scene toward camera — "lit from camera").
+    """
+    # Default: light comes from the camera position, so the toward-light direction
+    # is the opposite of where the camera looks.
+    light_n: Vec3 = normalize(mul(camera.forward, -1.0) if light_dir is None else light_dir)
+    dark_rgb = _parse_hex_color(dark)
+    light_rgb = _parse_hex_color(light)
+
+    tagged: list[tuple[float, int, float]] = []
+    for face_id, (normal, center) in enumerate(zip(mesh.face_normals, mesh.face_centers)):
+        if not camera.is_front_facing(center, normal):
+            continue
+        depth = dot(sub(center, camera.position), camera.forward)
+        diffuse = max(0.0, dot(normal, light_n))
+        brightness = ambient + (1.0 - ambient) * diffuse
+        tagged.append((depth, face_id, brightness))
+
+    tagged.sort(key=lambda t: t[0], reverse=True)  # farthest first = painter's algorithm
+
+    specs: list[FaceFillSpec] = []
+    for _, face_id, brightness in tagged:
+        r = dark_rgb[0] + (light_rgb[0] - dark_rgb[0]) * brightness
+        g = dark_rgb[1] + (light_rgb[1] - dark_rgb[1]) * brightness
+        b = dark_rgb[2] + (light_rgb[2] - dark_rgb[2]) * brightness
+        color = f"#{int(r * 255):02x}{int(g * 255):02x}{int(b * 255):02x}"
+        specs.append(FaceFillSpec(face_ids=(face_id,), fill=color))
+    return specs
 
 
 def _chain_commands(mesh: Mesh, camera: Camera, chains: tuple[Chain, ...] | list[Chain]) -> list[str]:

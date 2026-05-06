@@ -253,6 +253,7 @@ def build_winged_edge(
     mesh: Mesh,
     *,
     name: str = "main",
+    face_materials: dict[int, int] | None = None,
 ) -> WingedEdge:
     """Build a WingedEdge structure from a raw Mesh.
 
@@ -461,6 +462,7 @@ def build_winged_edge(
                 normal=face_normals[face_idx],
                 vertex_normals=vnormals,
                 center=center,
+                material_index=face_materials.get(face_idx, 0) if face_materials else 0,
             )
         )
 

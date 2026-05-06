@@ -177,3 +177,6 @@ def directional_curvature(curvature: PrincipalCurvature, direction: Vec3) -> flo
 
 def radial_curvature(curvature: PrincipalCurvature, view_direction: Vec3) -> float:
     return directional_curvature(curvature, view_direction)
+
+
+# compute_vertex_curvatures is defined in winged_edge.py (canonical location).

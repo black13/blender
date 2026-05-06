@@ -181,3 +181,66 @@ def cylinder(
         center=center,
         start_angle_radians=start_angle_radians,
     )
+
+
+def icosphere(
+    *,
+    radius: float = 1.0,
+    subdivisions: int = 2,
+) -> Mesh:
+    """Icosphere: icosahedron base subdivided into all-triangle faces.
+
+    Each subdivision level splits every triangle into 4 and projects new
+    vertices onto the sphere surface.  Levels: 0=20 faces, 1=80, 2=320, 3=1280.
+    """
+    if subdivisions < 0:
+        raise ValueError("subdivisions must be >= 0")
+
+    phi = (1.0 + math.sqrt(5.0)) / 2.0  # golden ratio
+
+    # Icosahedron: 12 vertices, 20 triangular faces
+    raw: list[Vec3] = [
+        (-1,  phi, 0), ( 1,  phi, 0), (-1, -phi, 0), ( 1, -phi, 0),
+        (0, -1,  phi), (0,  1,  phi), (0, -1, -phi), (0,  1, -phi),
+        ( phi, 0, -1), ( phi, 0,  1), (-phi, 0, -1), (-phi, 0,  1),
+    ]
+
+    def _norm(v: Vec3) -> Vec3:
+        n = math.sqrt(v[0]*v[0] + v[1]*v[1] + v[2]*v[2])
+        return (v[0]/n * radius, v[1]/n * radius, v[2]/n * radius)
+
+    verts: list[Vec3] = [_norm(v) for v in raw]
+    tris: list[tuple[int, int, int]] = [
+        (0, 11, 5), (0, 5, 1), (0, 1, 7), (0, 7, 10), (0, 10, 11),
+        (1, 5, 9), (5, 11, 4), (11, 10, 2), (10, 7, 6), (7, 1, 8),
+        (3, 9, 4), (3, 4, 2), (3, 2, 6), (3, 6, 8), (3, 8, 9),
+        (4, 9, 5), (2, 4, 11), (6, 2, 10), (8, 6, 7), (9, 8, 1),
+    ]
+
+    # Midpoint cache: edge (a,b) → new vertex index
+    midpoint_cache: dict[tuple[int, int], int] = {}
+
+    def _midpoint(a: int, b: int) -> int:
+        key = (min(a, b), max(a, b))
+        if key in midpoint_cache:
+            return midpoint_cache[key]
+        va, vb = verts[a], verts[b]
+        mid: Vec3 = ((va[0]+vb[0])*0.5, (va[1]+vb[1])*0.5, (va[2]+vb[2])*0.5)
+        idx = len(verts)
+        verts.append(_norm(mid))
+        midpoint_cache[key] = idx
+        return idx
+
+    for _ in range(subdivisions):
+        next_tris: list[tuple[int, int, int]] = []
+        for a, b, c in tris:
+            ab = _midpoint(a, b)
+            bc = _midpoint(b, c)
+            ca = _midpoint(c, a)
+            next_tris += [(a, ab, ca), (b, bc, ab), (c, ca, bc), (ab, bc, ca)]
+        tris = next_tris
+
+    return Mesh(
+        vertices=tuple(verts),
+        faces=tuple(tris),
+    )

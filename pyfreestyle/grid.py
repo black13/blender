@@ -252,6 +252,7 @@ class Grid:
 
         results: list[tuple[float, int]] = []
         visited_cells: set[int] = set()
+        tested_tris: set[int] = set()  # prevent double-counting tris that span cells
         current_t = t_entry
 
         while current_t < max_t:
@@ -262,6 +263,9 @@ class Grid:
             if ci not in visited_cells:
                 visited_cells.add(ci)
                 for tri_idx in self._cells[ci]:
+                    if tri_idx in tested_tris:
+                        continue
+                    tested_tris.add(tri_idx)
                     tri = self._triangles[tri_idx]
                     t = ray_triangle_intersect(
                         origin, (dir_x, dir_y, dir_z),

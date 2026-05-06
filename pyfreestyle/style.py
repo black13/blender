@@ -200,6 +200,28 @@ class OrUP1D(Predicate1D):
         return any(p(edge, view_map) for p in self._preds)
 
 
+class SteerableUP1D(Predicate1D):
+    """Select ViewEdges whose screen-space normal falls in a direction bucket.
+
+    Uses a SteerableViewMap for soft-weighted direction classification.
+    Mirror of the C++ steerable QI selection via Operators/SVM.
+
+    Args:
+        direction: Which direction bucket to select (0..N-1).
+        svm: The SteerableViewMap that classified all ViewEdges.
+        min_weight: Minimum soft weight (0..1) to accept the edge.
+    """
+
+    def __init__(self, direction: int, svm: "SteerableViewMap", min_weight: float = 0.25) -> None:
+        self._direction = direction % svm.num_directions
+        self._svm = svm
+        self._min_weight = min_weight
+
+    def __call__(self, edge: ViewEdge, view_map: ViewMap) -> bool:
+        weights = self._svm.weights(edge.id)
+        return weights[self._direction] >= self._min_weight
+
+
 # ---------------------------------------------------------------------------
 # Shader — modifies stroke attributes (the "create / shade" stage)
 # ---------------------------------------------------------------------------
@@ -363,6 +385,28 @@ def lerp(a: float, b: float, t: float) -> float:
     return a + t * (b - a)
 
 
+class JitterShader(Shader):
+    """Add perlin-noise displacement to stroke points for hand-drawn effect.
+
+    Mimics the C++ StrokeNoiseShader / Noise::turbulence pattern.
+    Each vertex is displaced by noise_2d applied to its screen-space
+    position, scaled by amplitude.
+    """
+
+    def __init__(self, amplitude: float = 2.0, frequency: float = 0.05) -> None:
+        self._amplitude = amplitude
+        self._frequency = frequency
+
+    def shade(self, stroke: Stroke) -> None:
+        import math as _math
+        from .noise import noise_2d
+        for sv in stroke.vertices:
+            x, y = sv.point
+            dx = noise_2d(x * self._frequency, y * self._frequency) * self._amplitude
+            dy = noise_2d(y * self._frequency + 100.0, x * self._frequency + 200.0) * self._amplitude
+            sv.point = (x + dx, y + dy)
+
+
 # ---------------------------------------------------------------------------
 # StyleModule — composes predicates + shaders into a complete pipeline
 # ---------------------------------------------------------------------------
@@ -398,8 +442,19 @@ class StyleModule:
         self._shaders.append(shader)
         return self
 
-    def execute(self, view_map: ViewMap) -> list[Stroke]:
+    def execute(
+        self,
+        view_map: ViewMap,
+        *,
+        bezier_fit: bool = False,
+        bezier_tolerance: float = 3.0,
+    ) -> list[Stroke]:
         """Run the module against a ViewMap and return rendered strokes.
+
+        Args:
+            view_map: The ViewMap to render from.
+            bezier_fit: If True, smooth polyline strokes with cubic Bezier curves.
+            bezier_tolerance: Max pixel error for Bezier fitting (when enabled).
 
         Steps:
           1. Select ViewEdges matching all predicates.
@@ -409,7 +464,8 @@ class StyleModule:
         strokes: list[Stroke] = []
         for ve in view_map.view_edges:
             if not self._selectors or all(p(ve, view_map) for p in self._selectors):
-                stroke = _view_edge_to_stroke(ve, view_map)
+                stroke = _view_edge_to_stroke(ve, view_map,
+                    bezier_fit=bezier_fit, bezier_tolerance=bezier_tolerance)
                 if stroke.vertices:
                     for shader in self._shaders:
                         shader.shade(stroke)
@@ -447,12 +503,23 @@ class Operators:
 # ---------------------------------------------------------------------------
 
 
-def _view_edge_to_stroke(ve: ViewEdge, view_map: ViewMap) -> Stroke:
-    """Walk an FEdge chain and convert to a Stroke with projected 2D points."""
+def _view_edge_to_stroke(
+    ve: ViewEdge,
+    view_map: ViewMap,
+    *,
+    bezier_fit: bool = False,
+    bezier_tolerance: float = 3.0,
+) -> Stroke:
+    """Walk an FEdge chain and convert to a Stroke with projected 2D points.
+
+    When bezier_fit=True, applies cubic Bezier fitting (Schneider algorithm)
+    to smooth the polyline into curves, then dense-samples the Bezier segments.
+    """
     stroke = Stroke(nature=ve.nature)
     fid = ve.edge_a
     seen: set[int] = set()
     first = True
+    raw_points: list[Vec2] = []
 
     while fid is not None and fid not in seen:
         seen.add(fid)
@@ -462,14 +529,24 @@ def _view_edge_to_stroke(ve: ViewEdge, view_map: ViewMap) -> Stroke:
         sv_b = view_map.svertices[fe.vertex_b]
 
         if first:
-            stroke.vertices.append(StrokeVertex(point=sv_a.point_2d))
+            raw_points.append(sv_a.point_2d)
             first = False
-        stroke.vertices.append(StrokeVertex(point=sv_b.point_2d))
+        raw_points.append(sv_b.point_2d)
         fid = fe.next_edge
 
-    # Close the loop if needed
-    if ve.is_closed and len(stroke.vertices) > 2:
-        stroke.vertices.append(stroke.vertices[0])
+    if ve.is_closed and len(raw_points) > 2:
+        raw_points.append(raw_points[0])
+
+    if bezier_fit and len(raw_points) >= 3:
+        from .bezier import fit_curves
+        segments = fit_curves(raw_points, error_tolerance=bezier_tolerance)
+        for seg in segments:
+            verts = seg.build(num_segments=16)
+            for v in verts:
+                stroke.vertices.append(StrokeVertex(point=v))
+    else:
+        for p in raw_points:
+            stroke.vertices.append(StrokeVertex(point=p))
 
     return stroke
 
