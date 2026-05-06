@@ -126,6 +126,15 @@
       ]
     },
     {
+      "name": "Example: Icosahedron Visible Only",
+      "type": "debugpy",
+      "request": "launch",
+      "program": "${workspaceFolder}/examples/icosahedron_visible.py",
+      "cwd": "${workspaceFolder}",
+      "console": "integratedTerminal",
+      "justMyCode": false
+    },
+    {
       "name": "Example: Icosahedron Wireframe",
       "type": "debugpy",
       "request": "launch",
