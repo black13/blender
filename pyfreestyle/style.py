@@ -428,6 +428,61 @@ class TextureThicknessShader(Shader):
         self._texture.apply_to_stroke(stroke, self._min, self._max)
 
 
+class PencilShader(Shader):
+    """Simulate pencil-drawn lines with grain, wobble, and pressure.
+
+    Combines small Perlin noise displacement, thickness micro-variation,
+    and opacity noise to produce strokes that look hand-drawn.
+
+    Args:
+        jitter_amplitude: Max pixel displacement from noise (default 0.5).
+        grain_scale: Frequency of thickness micro-variation (default 0.3).
+        pressure_vary: How much opacity varies along the stroke (default 0.15).
+        density: Noise feature density (higher = more grain, default 4.0).
+    """
+
+    def __init__(
+        self,
+        jitter_amplitude: float = 0.5,
+        grain_scale: float = 0.3,
+        pressure_vary: float = 0.15,
+        density: float = 4.0,
+    ) -> None:
+        self._jitter = jitter_amplitude
+        self._grain = grain_scale
+        self._pressure = pressure_vary
+        self._density = density
+
+    def shade(self, stroke: Stroke) -> None:
+        import random
+        from .noise import noise_2d
+
+        # Per-stroke pseudo-random seed so grain is consistent within a stroke
+        rng = random.Random(hash(tuple(stroke.vertices[0].point) if stroke.vertices else 0) & 0x7FFFFFFF)
+
+        for sv in stroke.vertices:
+            x, y = sv.point
+
+            # Position wobble
+            dx = noise_2d(x * 0.03, y * 0.03 + 100.0) * self._jitter
+            dy = noise_2d(y * 0.03, x * 0.03 + 200.0) * self._jitter
+
+            # Thickness grain: micro-variation
+            grain = 1.0 + noise_2d(x * self._density, y * self._density) * self._grain
+            grain = max(0.3, grain)
+
+            # Pressure: slight opacity variation
+            pressure = 1.0 - abs(noise_2d(x * 0.01, y * 0.01)) * self._pressure
+
+            sv.point = (x + dx, y + dy)
+            sv.thickness *= grain
+            sv.color = (
+                sv.color[0] * pressure,
+                sv.color[1] * pressure,
+                sv.color[2] * pressure,
+            )
+
+
 # ---------------------------------------------------------------------------
 # StyleModule — composes predicates + shaders into a complete pipeline
 # ---------------------------------------------------------------------------

@@ -77,6 +77,7 @@ strokes.extend(sm.execute(vm))
 
 # ── 2. Per-facet engraved lines ──
 facet_line_count = 0
+pencil = style.PencilShader(jitter_amplitude=0.5, grain_scale=0.25, pressure_vary=0.12, density=3.0)
 for wface in shape.faces:
     if not camera.is_front_facing(wface.center, wface.normal):
         continue
@@ -143,6 +144,10 @@ for wface in shape.faces:
             s = style.Stroke(nature="hatch")
             s.vertices.append(style.StrokeVertex(point=(sx0, sy0), thickness=line_thickness, color=(gray, gray, gray)))
             s.vertices.append(style.StrokeVertex(point=(sx1, sy1), thickness=line_thickness, color=(gray, gray, gray)))
+
+            # Apply pencil texture: grain, wobble, pressure
+            pencil.shade(s)
+
             strokes.append(s)
             facet_line_count += 1
 
