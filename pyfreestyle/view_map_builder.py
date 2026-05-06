@@ -140,6 +140,16 @@ def _chain_view_edges(
         for sv_id in (fe.vertex_a, fe.vertex_b):
             vertex_fedges.setdefault(sv_id, []).append(fe.id)
 
+    # Total incident FEdges per SVertex (used to break chains at corners)
+    vertex_total_degree: dict[int, int] = {sv: len(fids) for sv, fids in vertex_fedges.items()}
+
+    # Also count same-nature incident FEdges per vertex per nature
+    vertex_nature_degree: dict[tuple[int, str], int] = {}
+    for fe in fedges:
+        for sv_id in (fe.vertex_a, fe.vertex_b):
+            key = (sv_id, fe.nature)
+            vertex_nature_degree[key] = vertex_nature_degree.get(key, 0) + 1
+
     natures = [fe.nature for fe in fedges]
     visited = [False] * len(fedges)
     next_edge: list[int | None] = [None] * len(fedges)
@@ -169,6 +179,9 @@ def _chain_view_edges(
 
         while True:
             fe = fedges[current]
+            # Break at corners: vertex where same-nature degree != 2
+            if vertex_nature_degree.get((walk_from, fe.nature), 0) != 2:
+                break
             candidates = [
                 fid for fid in vertex_fedges.get(walk_from, [])
                 if fid != current and not visited[fid] and natures[fid] == fe.nature
