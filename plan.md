@@ -1,219 +1,197 @@
-# PyFreestyle Plan
-
-This file is the current project direction for the pure-Python Freestyle work.
-
-## Core Position
-
-The Python code is **not** being optimized for shortest implementation or
-fastest prototype.
-
-It is being optimized for:
-
-- faithfulness to the original Freestyle research architecture
-- clarity of the pipeline stages
-- inspectability in the debugger
-- explicit data flow from scene description to rendered line output
-
-The small hardcoded verification corpus remains useful, but it is **not** the
-main architectural model.
-
-## What The Original System Was
-
-The original Freestyle codebase is organized as a pipeline, not as a tuple of
-already-built meshes.
-
-Relevant source references:
-
-- [Controller.h](/Users/jjosburn/Documents/programming/cmake-cpp-linedraw-blender/blender/source/blender/freestyle/intern/application/Controller.h:76)
-  The controller exposes `LoadMesh`, `Load3DSFile`, `ComputeViewMap`,
-  `DrawStrokes`, `RenderStrokes`, and style-module operations.
-- [Controller.cpp](/Users/jjosburn/Documents/programming/cmake-cpp-linedraw-blender/blender/source/blender/freestyle/intern/application/Controller.cpp:206)
-  `LoadMesh()` builds a loader, loads a scene, and then runs `WXEdgeBuilder`.
-- [BlenderFileLoader.h](/Users/jjosburn/Documents/programming/cmake-cpp-linedraw-blender/blender/source/blender/freestyle/intern/blender_interface/BlenderFileLoader.h:73)
-  The loader imports geometry into a scene representation.
-- [Canvas.cpp](/Users/jjosburn/Documents/programming/cmake-cpp-linedraw-blender/blender/source/blender/freestyle/intern/stroke/Canvas.cpp:109)
-  The canvas executes style modules.
-- [StyleModule.h](/Users/jjosburn/Documents/programming/cmake-cpp-linedraw-blender/blender/source/blender/freestyle/intern/stroke/StyleModule.h:61)
-  A style module runs through the interpreter and produces strokes.
-
-The researcher-facing structure is therefore:
-
-1. load or describe a scene
-2. clean/build scene representation
-3. build winged-edge
-4. build `ViewMap`
-5. run style / chaining / stroke logic
-6. output lines
-
-That is the structure the Python project should mirror.
-
-## What The Current Verification Harness Is
-
-The current verification harness in
-[pyfreestyle/verification.py](/Users/jjosburn/Documents/programming/cmake-cpp-linedraw-blender/blender/pyfreestyle/verification.py:14)
-stores fully built `mesh` and `camera` objects inside `VerificationCase`, and
-[verification_cases()](/Users/jjosburn/Documents/programming/cmake-cpp-linedraw-blender/blender/pyfreestyle/verification.py:64)
-returns a hardcoded tuple of them.
-
-That is acceptable only as:
-
-- a bootstrap corpus
-- a debugger-friendly sanity set
-- a source of expected counts for border/silhouette/crease behavior
-
-It is **not** sufficient as the final architecture because it skips:
-
-- source description
-- scene loading/building
-- explicit camera specification as a first-class moving object
-- explicit pipeline configuration
-
-## Architectural Direction
-
-The Python project should move toward this structure:
-
-1. `SceneSource`
-   A source of geometry.
-   Examples: procedural source, STL source, later OBJ source.
-
-2. `SceneDescription`
-   A higher-level description that can be loaded or generated into a scene.
-
-3. `SceneBuilder`
-   Builds the internal mesh / scene representation from the description.
-
-4. `WingedEdgeBuilder`
-   Builds a Python structure explicitly modeled after the Freestyle
-   winged-edge stage.
-
-5. `ViewMapBuilder`
-   Builds a `ViewMap`-like structure from the winged-edge representation and
-   the camera.
-
-6. `Feature Pipeline`
-   Silhouette, crease, border, suggestive contour, ridges, valleys,
-   material boundaries, visibility, and later QI.
-
-7. `Style Pipeline`
-   Chaining, splitting, filtering, selection, and stroke generation in a way
-   that resembles the original Freestyle logic instead of collapsing directly
-   to a final PDF.
-
-8. `Output Layer`
-   PDF for now, later possibly additional debug outputs.
-
-## Camera Commitment
-
-The camera must be a **moveable first-class subsystem**.
-
-This means:
-
-- camera state must not be hidden inside tiny test helpers
-- camera construction must be explicit and serializable
-- camera orientation must be changeable independently of the mesh
-- projection choice must be explicit
-- the camera must participate in the pipeline the same way it does in the
-  original system
-
-The camera system should support at least:
-
-- `position`
-- `target`
-- `up`
-- `image_width`
-- `image_height`
-- `projection`
-- `fov_y_degrees` for perspective
-- `orthographic_height` for orthographic
-
-Later additions should include:
-
-- near/far clipping
-- more explicit view-plane handling
-- camera-path or repeated camera-step experiments when useful
-- optional custom projection matrices if needed for research parity
-
-Important interpretation:
-
-- `isometric`, `dimetric`, and `trimetric` are orientation choices on top of
-  orthographic projection
-- they are not separate core projection formulas in the first implementation
-
-## Python Design Principle
-
-The Python design should favor **explicit pipeline objects** over compact
-helpers.
-
-That means moving away from:
-
-- prebuilt `VerificationCase(mesh=..., camera=...)`
-
-and toward something closer to:
-
-- `CaseSpec(name, source, camera_spec, pipeline_spec, expected_spec)`
-
-with explicit steps:
-
-1. build source
-2. build scene
-3. build topology
-4. classify and derive view structures
-5. chain and output
-
-## Immediate Refactor Direction
-
-The next refactors should be:
-
-1. Keep `verification_cases()` only as a low-face sanity corpus.
-2. Introduce a `CaseSpec` or similar descriptor object that stores:
-   - scene source
-   - camera spec
-   - pipeline spec
-   - expected measurements
-3. Separate procedural source generation from the final `Mesh` object.
-4. Make the walkthrough script operate on specs and builders, not just on
-   already-built meshes.
-5. Start building a dedicated winged-edge layer instead of going directly from
-   `Mesh` to feature extraction.
-
-## Research-Faithful Priorities
-
-Order matters.
-
-The correct order is:
-
-1. explicit scene/source description
-2. moveable camera system
-3. winged-edge faithfulness
-4. `ViewMap` faithfulness
-5. visibility / QI structure
-6. suggestive contours
-7. ridges and valleys
-8. style-module-like execution model
-
-This is better than adding more shortcuts directly on raw mesh edges.
-
-## What The Verification Corpus Is For
-
-The low-face verification pack stays because it is useful for:
-
-- debugger entry
-- exact expected counts
-- small reproducible examples
-- regression testing
-
-But it should remain clearly labeled as:
-
-- verification input
-- not the final scene description model
-- not the main research architecture
-
-## Working Rule
-
-When choosing between:
-
-- a shorter Python shortcut
-- a more explicit structure that mirrors the C++/research design
-
-prefer the more explicit structure unless it creates needless noise without
-clarifying a real stage of the original pipeline.
+# PyFreestyle — pipeline architecture
+
+## Production flow
+
+```
+                          TWO PATHS
+                              │
+              ┌───────────────┴───────────────┐
+              │                               │
+     Simple wireframe               Classified feature pipeline
+              │                               │
+              ▼                               ▼
+    icosphere()                    icosphere()  shapes.py
+    cylinder()                     cylinder()
+    regular_prism()                regular_prism()
+    hollow_prism()                 hollow_prism()
+              │                               │
+              ▼                               ▼
+    build_winged_edge()            build_winged_edge()  winged_edge.py
+              │                               │
+              ▼                               ▼
+    default_camera()               default_camera()     session.py
+    Camera()                       Camera()             camera.py
+    [A4 210×297mm]                 [A4 210×297mm]
+              │                               │
+              ▼                               ▼
+    project_point() per edge       classify_feature_edges_we()  features.py
+    (no culling, no filtering)     ── border, silhouette, crease,
+              │                        edge_mark, material_boundary
+              ▼                    classify_suggestive_contours()
+    Stroke + StrokeVertex          classify_ridges_and_valleys()
+    (every edge = one stroke)            │
+              │                         ▼
+              ▼                    compute_initial_view_edges()  view_map_builder.py
+    strokes_to_layered_pdf()       ── project vertices → SVertices
+    style.py (px→mm→PDF pt)        ── create FEdges
+              │                    ── chain → ViewEdges
+              ▼                    ── T-vertex detection (2D crossings)
+    PDF                            ── FEdge splitting at TVertices
+    (A4, physical mm)                    │
+                                       ▼
+                                   compute_edges_visibility()  view_map_builder.py
+                                   ── ray-cast QI via Grid
+                                   ── majority-vote per ViewEdge
+                                         │
+                                         ▼
+                                   StyleModule  style.py
+                                   ── Predicates (QI, nature, steerable, boolean)
+                                   ── Shaders (thickness, color, jitter, bezier, texture)
+                                   ── execute(view_map) → list[Stroke]
+                                         │
+                                         ▼
+                                   Canvas / strokes_to_layered_pdf()
+                                   ── layered compositing
+                                   ── px → mm → PDF points
+                                         │
+                                         ▼
+                                   PDF (A4, physical mm)
+```
+
+## Module map
+
+```
+pyfreestyle/
+├── geom.py                  Vec2/Vec3 math (add, sub, dot, cross, normalize)
+├── mesh.py                  Mesh dataclass (vertices, faces, edge_marks)
+├── camera.py                Camera (position, target, projection, A4 paper, px↔mm)
+├── shapes.py                icosphere, cylinder, regular_prism, hollow_prism, regular_ngon
+├── stl.py                   STL loader (ASCII + binary, vertex welding)
+│
+├── winged_edge.py           WVertex, WEdge, WFace, WShape, WingedEdge, build_winged_edge()
+├── winged_edge_validate.py  Topology invariant checker (10 categories of checks)
+│
+├── curvature.py             PrincipalCurvature, estimate_principal_curvatures(), radial_curvature()
+├── features.py              classify_feature_edges_we(), classify_suggestive_contours(),
+│                            classify_ridges_and_valleys(), classify_material_boundaries()
+│
+├── view_map.py              SVertex, FEdge, ViewVertex, ViewEdge, ViewShape, ViewMap
+├── view_map_builder.py      compute_initial_view_edges(), compute_t_vertices(),
+│                            split_fedges_at_tvertices(), compute_edges_visibility()
+├── grid.py                  Triangle, Grid (voxel ray-cast acceleration)
+│
+├── chaining.py              Chain, chain_feature_edges()
+├── style.py                 Predicate1D, QI/Nature/Steerable/Boolean predicates,
+│                            Shader, 12 shaders (thickness, color, jitter, bezier, texture),
+│                            Stroke, StrokeVertex, StyleModule, strokes_to_layered_pdf()
+├── canvas.py                Canvas (named layered stroke compositing)
+│
+├── hatching.py              hatch_faces(), bucket_faces(), FacetGroup
+├── bezier.py                BezierSegment, fit_curves() (Schneider algorithm)
+├── noise.py                 noise_2d(), noise_1d(), turbulence(), turbulent_offset()
+├── steerable.py             SteerableViewMap (directional edge bucket)
+├── textures.py              StrokeTexture, burin_taper(), needle_point(),
+│                            roulette_wheel(), wave_pattern(), random_grain()
+│
+├── pdf.py                   _build_pdf(), chains_to_pdf_with_faces(), shade_faces(),
+│                            face_visibility(), FaceFillSpec, LayerSpec
+├── svg.py                   chains_to_svg()
+│
+├── specs.py                 SceneSource, CameraSpec, PipelineSpec, ExpectedMeasurements
+├── verification.py          VerificationCase, verification_cases() (7 bootstrap scenes)
+├── session.py               default_camera(), orthographic_camera(), extract_lines()
+├── kit.py                   PyFreestyleKit, starter_kit() (convenience wrapper)
+├── walkthrough.py           build_walkthrough_report(), write_walkthrough() (debug PDFs)
+├── cli.py                   pyfreestyle-kit CLI entry point
+│
+└── __init__.py              Package exports
+```
+
+## Feature edge kinds
+
+All 8 kinds classified:
+
+| Kind | Source | Trigger |
+|------|--------|---------|
+| `border` | `features.py:classify_feature_edges_we` | Edge with only 1 adjacent face |
+| `silhouette` | same | One face front-facing, other back-facing |
+| `crease` | same | Dihedral angle ≥ threshold (default 60°) |
+| `edge_mark` | same | User-marked edges in Mesh |
+| `material_boundary` | `features.py:classify_material_boundaries` | Adjacent faces have different material_index |
+| `suggestive_contour` | `features.py:classify_suggestive_contours` | Radial curvature Kr crosses zero along edge |
+| `ridge` | `features.py:classify_ridges_and_valleys` | K1 > 0 at both vertices, front-facing |
+| `valley` | same | K2 < 0 at both vertices, front-facing |
+
+## Shader catalog
+
+| Shader | Effect |
+|--------|--------|
+| `ConstantThicknessShader` | Uniform mm line width |
+| `ConstantColorShader` | Uniform RGB color |
+| `IncreasingThicknessShader` | Linear ramp by vertex index |
+| `TaperedThicknessShader` | Thin→thick→thin profile |
+| `AlongStrokeThicknessShader` | Thickness mapped to curvilinear t |
+| `AlongStrokeColorShader` | Color gradient along curvilinear t |
+| `BlendShader` | Weighted blend of two shaders |
+| `JitterShader` | Perlin noise position displacement |
+| `TextureThicknessShader` | 1D texture pattern → variable thickness |
+| (via `StyleModule.execute(bezier_fit=True)`) | Cubic Bezier smoothing |
+
+## Engraving texture presets
+
+| Preset | Character |
+|--------|-----------|
+| `burin_taper()` | Thin entry/exit, full width middle — bullet-nose ends |
+| `needle_point()` | Uniform thin line with dot marks at endpoints |
+| `roulette_wheel(teeth=N)` | Periodic dotted pulses along the stroke |
+| `wave_pattern(freq=N)` | Sinusoidal thickness variation |
+| `random_grain(density=N)` | Correlated noise for hand-engraved feel |
+
+## C++ Freestyle coverage
+
+```
+Subsystem        Status
+─────────────────────────────────────
+WingedEdge       ✓ complete
+Feature class.   ✓ all 8 kinds
+ViewMap data     ✓ SVertex, FEdge, ViewEdge, ViewVertex, ViewMap
+ViewMap builder  ✓ steps 1,2,4 (projection, T-vertices, QI)
+Grid/ray-cast    ✓ voxel grid + Möller-Trumbore
+Stroke/Shader    ✓ 12 shaders, 7 predicates, StyleModule
+Chain            ✓ topological chaining
+Canvas           ✓ layered compositing
+Bezier/FitCurve  ✓ Schneider algorithm
+Noise            ✓ Perlin 2D + turbulence
+SteerableVM      ✓ directional edge bucket
+Texture strokes  ✓ 5 engraving presets
+Face shading     ✓ Lambertian + painter's algorithm
+─────────────────────────────────────
+Remaining
+  SteerableVM step 3   directional image pyramids (C++ detail)
+  SweepLine            Bentley-Ottmann intersection (perf, not feature)
+  Cap/join styles      butt, round, square for stroke ends
+  Scene graph          Node hierarchy (optional)
+  Blender bridge       SWIG bindings (out of scope)
+```
+
+## Physical units
+
+All output is keyed to physical mm on A4 paper (210×297mm).
+
+- Camera: `image_width=595`, `image_height=842` → 1 px = 1 PDF point
+- `Camera.px_to_mm_x()/px_to_mm_y()` for physical conversion
+- `Camera.mm_to_px_x()/mm_to_px_y()` for the inverse
+- PDF page size: `paper_width_mm × 72/25.4` PDF points
+- Stroke thickness parameters are in mm (e.g. `0.05` = 0.05mm)
+- Hatch spacing: world-space units (translated to mm by projection)
+- Jitter amplitude: pixel-space (convert: `px = mm × img_width / paper_width_mm`)
+
+## Examples
+
+```
+examples/
+├── icosahedron_wire.py       Full icosahedron: all 30 edges visible, no filtering.
+│                             The simplest pipeline entry point.  F5 in VS Code.
+└── icosphere_all_facets.py    Icosphere subd 2: 320 triangles, 480 edges visible.
+                              No classification, no occlusion — every edge rendered.
+```

@@ -124,6 +124,24 @@
         "--output",
         "${workspaceFolder}/output/pyfreestyle/inspector"
       ]
+    },
+    {
+      "name": "Example: Icosahedron Wireframe",
+      "type": "debugpy",
+      "request": "launch",
+      "program": "${workspaceFolder}/examples/icosahedron_wire.py",
+      "cwd": "${workspaceFolder}",
+      "console": "integratedTerminal",
+      "justMyCode": false
+    },
+    {
+      "name": "Example: Icosphere All Facets",
+      "type": "debugpy",
+      "request": "launch",
+      "program": "${workspaceFolder}/examples/icosphere_all_facets.py",
+      "cwd": "${workspaceFolder}",
+      "console": "integratedTerminal",
+      "justMyCode": false
     }
   ]
 }
