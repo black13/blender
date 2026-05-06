@@ -10,6 +10,7 @@ Run:  python examples/icosahedron_wire.py
 
 import os as _os
 import sys as _sys
+from datetime import datetime as _datetime
 
 _self_dir = _os.path.dirname(_os.path.abspath(__file__))
 _project_root = _os.path.dirname(_self_dir)
@@ -48,7 +49,12 @@ for wedge in we.shape.edges:
     )
     strokes.append(s)
 
-strokes_to_layered_pdf("/tmp/icosahedron.pdf", strokes, camera)
+output_dir = _os.path.join(_project_root, "output")
+_os.makedirs(output_dir, exist_ok=True)
+ts = _datetime.now().strftime("%Y%m%d_%H%M%S")
+path = _os.path.join(output_dir, f"icosahedron_{ts}.pdf")
+
+strokes_to_layered_pdf(path, strokes, camera)
 
 print(f"{len(mesh.vertices)} vertices, {len(mesh.faces)} triangles, {len(strokes)} edges — all visible")
-print("Wrote /tmp/icosahedron.pdf")
+print(f"Wrote {path}")
