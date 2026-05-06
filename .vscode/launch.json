@@ -126,6 +126,15 @@
       ]
     },
     {
+      "name": "Example: Icosahedron Style Modules",
+      "type": "debugpy",
+      "request": "launch",
+      "program": "${workspaceFolder}/examples/icosahedron_styles.py",
+      "cwd": "${workspaceFolder}",
+      "console": "integratedTerminal",
+      "justMyCode": false
+    },
+    {
       "name": "Example: Icosahedron Engraved",
       "type": "debugpy",
       "request": "launch",
