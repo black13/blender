@@ -32,7 +32,8 @@ from pyfreestyle import (
     style,
     strokes_to_layered_pdf,
 )
-from pyfreestyle.geom import Vec3, dot, cross, normalize, sub
+from pyfreestyle.geom import Vec3, dot, cross, normalize, sub, add, mul, length
+from pyfreestyle.grid import Grid, Triangle
 
 # ── Scene ──
 mesh = icosphere(subdivisions=0)
@@ -46,6 +47,21 @@ shape = we.shape
 # Try: (5, 3, 2) for upper-right, (-5, 0, 0) for side-lit, (0, 5, 0) for top-lit.
 light_pos: tuple[float, float, float] = camera.position
 light_dir = normalize(sub(light_pos, (0.0, 0.0, 0.0)))
+
+# ── Build triangle grid for ray-cast shadow testing ──
+# All icosahedron faces are already triangles — one Triangle per face
+triangles: list[Triangle] = []
+face_tri_map: dict[int, list[int]] = {}
+for wface in shape.faces:
+    vids = wface.vertex_ids
+    p0 = shape.vertices[vids[0]].position
+    p1 = shape.vertices[vids[1]].position
+    p2 = shape.vertices[vids[2]].position
+    tri = Triangle(p0, p1, p2, wface.normal)
+    tri_idx = len(triangles)
+    triangles.append(tri)
+    face_tri_map[wface.id] = [tri_idx]
+grid = Grid(triangles)
 
 strokes = []
 
@@ -65,13 +81,25 @@ for wface in shape.faces:
     if not camera.is_front_facing(wface.center, wface.normal):
         continue
 
-    # Facet shade: closer to light = fewer lines
+    # Facet shade: closer to light = brighter = fewer/thinner lines
     n_dot_l = max(0.0, dot(wface.normal, light_dir))
     shade = 1.0 - n_dot_l
     if shade < 0.05:
         continue
 
+    # Shadow check: cast ray from facet center toward light
+    origin = add(wface.center, mul(wface.normal, 1e-4))
+    ray_dir = sub(light_pos, wface.center)
+    ray_len = length(ray_dir)
+    if ray_len > 1e-10:
+        exclude = set(face_tri_map.get(wface.id, []))
+        hits = grid.ray_cast(origin, ray_dir, ray_len)
+        qi = sum(1 for t, ti in hits if ti not in exclude)
+        if qi > 0:
+            shade = min(1.0, shade + 0.4)  # shadow darkening
+
     n_lines = max(2, int(3 + shade * 8))
+    line_thickness = 0.02 + (1.0 - shade) * 0.12  # thin near light, thick in shadow
 
     vids = wface.vertex_ids
     p0 = shape.vertices[vids[0]].position
@@ -111,10 +139,10 @@ for wface in shape.faces:
                 sx1, sy1 = camera.project_point(intersections[1])
             except ValueError:
                 continue
-            gray = 0.2 + 0.3 * shade
+            gray = 0.15 + 0.25 * shade
             s = style.Stroke(nature="hatch")
-            s.vertices.append(style.StrokeVertex(point=(sx0, sy0), thickness=0.06, color=(gray, gray, gray)))
-            s.vertices.append(style.StrokeVertex(point=(sx1, sy1), thickness=0.06, color=(gray, gray, gray)))
+            s.vertices.append(style.StrokeVertex(point=(sx0, sy0), thickness=line_thickness, color=(gray, gray, gray)))
+            s.vertices.append(style.StrokeVertex(point=(sx1, sy1), thickness=line_thickness, color=(gray, gray, gray)))
             strokes.append(s)
             facet_line_count += 1
 
@@ -126,5 +154,5 @@ path = _os.path.join(output_dir, f"icosahedron_engraved_{ts}.pdf")
 strokes_to_layered_pdf(path, strokes, camera)
 
 print(f"{edge_count} edges + {facet_line_count} facet lines")
-print(f"Light from {light_pos}")
+print(f"Light from {light_pos}  ·  thickness {0.02:.2f}mm→{0.02+0.12:.2f}mm")
 print(f"Wrote {path}")
