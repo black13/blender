@@ -39,7 +39,13 @@ mesh = icosphere(subdivisions=0)
 we = build_winged_edge(mesh)
 camera = default_camera()
 shape = we.shape
-light_dir = normalize(sub(camera.target, camera.position))
+
+# ── Light source ──
+# Direction FROM surface point TOWARD the light.
+# Default: light at camera position → "lit from camera" shading.
+# Try: (5, 3, 2) for upper-right, (-5, 0, 0) for side-lit, (0, 5, 0) for top-lit.
+light_pos: tuple[float, float, float] = camera.position
+light_dir = normalize(sub(light_pos, (0.0, 0.0, 0.0)))
 
 strokes = []
 
@@ -119,5 +125,6 @@ ts = _datetime.now().strftime("%Y%m%d_%H%M%S")
 path = _os.path.join(output_dir, f"icosahedron_engraved_{ts}.pdf")
 strokes_to_layered_pdf(path, strokes, camera)
 
-print(f"{edge_count} edges + {facet_line_count} facet lines ({len(mesh.faces)} facets)")
+print(f"{edge_count} edges + {facet_line_count} facet lines")
+print(f"Light from {light_pos}")
 print(f"Wrote {path}")
