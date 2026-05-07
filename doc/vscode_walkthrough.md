@@ -2,14 +2,14 @@
 
 Repo root:
 
-`/Users/jjosburn/Documents/programming/cmake-cpp-linedraw-blender/blender`
+`/Users/jjosburn/Documents/programming/cmake-cpp-linedraw-blender/python-freestyle`
 
 ## Open The Repo
 
 Open this folder in VS Code:
 
 ```bash
-code /Users/jjosburn/Documents/programming/cmake-cpp-linedraw-blender/blender
+code /Users/jjosburn/Documents/programming/cmake-cpp-linedraw-blender/python-freestyle
 ```
 
 ## Debug Entry

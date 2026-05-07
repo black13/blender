@@ -11,6 +11,17 @@ from .geom import Vec3, angle_degrees, dot, length, mul, normalize, sub
 from .mesh import EdgeKey, Mesh
 from .winged_edge import WingedEdge, compute_vertex_curvatures
 
+_PRIMARY_KIND_PRIORITY: tuple[str, ...] = (
+    "silhouette",
+    "border",
+    "crease",
+    "edge_mark",
+    "material_boundary",
+    "suggestive_contour",
+    "ridge",
+    "valley",
+)
+
 
 @dataclass(frozen=True)
 class FeatureEdge:
@@ -22,6 +33,9 @@ class FeatureEdge:
 
     @property
     def primary_kind(self) -> str:
+        for kind in _PRIMARY_KIND_PRIORITY:
+            if kind in self.kinds:
+                return kind
         return sorted(self.kinds)[0]
 
 

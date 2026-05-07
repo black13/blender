@@ -1,6 +1,5 @@
 """Minimal pure-Python Freestyle-style line extraction."""
 
-from .bezier import BezierSegment, fit_curves
 from .camera import Camera, ProjectionMode
 from .canvas import Canvas
 from .chaining import Chain, chain_feature_edges
@@ -78,7 +77,6 @@ __all__ = [
     "AlongStrokeColorShader",
     "AlongStrokeThicknessShader",
     "AndUP1D",
-    "BezierSegment",
     "BlendShader",
     "Camera",
     "CameraSpec",

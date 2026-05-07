@@ -57,10 +57,15 @@ class FEdge:
     vertex_a: int  # SVertex ID
     vertex_b: int  # SVertex ID
     nature: str    # "silhouette", "border", "crease", "edge_mark", etc.
+    natures: frozenset[str] = frozenset()
     mesh_edge_key: EdgeKey | None = None
     next_edge: int | None = None
     prev_edge: int | None = None
     view_edge: int | None = None
+
+    def __post_init__(self) -> None:
+        if not self.natures:
+            object.__setattr__(self, "natures", frozenset({self.nature}))
 
     @property
     def is_smooth(self) -> bool:
@@ -113,11 +118,17 @@ class ViewEdge:
     vertex_a: int
     vertex_b: int
     nature: str
+    natures: frozenset[str] = frozenset()
     qi: int = 0
+    closed: bool = False
+
+    def __post_init__(self) -> None:
+        if not self.natures:
+            object.__setattr__(self, "natures", frozenset({self.nature}))
 
     @property
     def is_closed(self) -> bool:
-        return self.edge_a == self.edge_b != 0
+        return self.closed
 
 
 # ---------------------------------------------------------------------------

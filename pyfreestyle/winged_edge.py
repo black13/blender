@@ -5,9 +5,8 @@ classification. The winged-edge stores explicit per-edge adjacency (which
 faces share each edge), per-face ordered boundary cycles, and per-vertex
 incident edge lists -- all navigable by ID.
 
-Design mirrors:
-  source/blender/freestyle/intern/winged_edge/WEdge.h
-  source/blender/freestyle/intern/winged_edge/WXEdge.h
+Design mirrors the historical Freestyle winged-edge topology layer
+(`WEdge.h` / `WXEdge.h`) without depending on the old Blender source tree.
 """
 
 from __future__ import annotations

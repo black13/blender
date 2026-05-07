@@ -87,10 +87,10 @@ def compute_initial_view_edges(
     wv_to_sv: dict[int, int] = {i: i for i in range(len(shape.vertices))}
 
     # Step 3 — create FEdges
-    fedges, feature_lookup = _build_fedges(feature_edges, wv_to_sv)
+    fedges, _feature_lookup = _build_fedges(feature_edges, wv_to_sv)
 
     # Step 4 — chain FEdges into ViewEdges
-    view_edges, view_vertices = _chain_view_edges(fedges, feature_lookup)
+    view_edges, view_vertices = _chain_view_edges(fedges)
 
     # Step 5 — assemble ViewMap
     return ViewMap(
@@ -124,7 +124,14 @@ def _build_fedges(
     for idx, fe in enumerate(feature_edges):
         sv_a = wv_to_sv[fe.vertices[0]]
         sv_b = wv_to_sv[fe.vertices[1]]
-        fedge = FEdge(id=idx, vertex_a=sv_a, vertex_b=sv_b, nature=fe.primary_kind, mesh_edge_key=fe.key)
+        fedge = FEdge(
+            id=idx,
+            vertex_a=sv_a,
+            vertex_b=sv_b,
+            nature=fe.primary_kind,
+            natures=fe.kinds,
+            mesh_edge_key=fe.key,
+        )
         fedges.append(fedge)
         lookup[fe.key] = idx
     return fedges, lookup
@@ -132,16 +139,12 @@ def _build_fedges(
 
 def _chain_view_edges(
     fedges: list[FEdge],
-    feature_lookup: dict[EdgeKey, int],
 ) -> tuple[tuple[ViewEdge, ...], tuple[ViewVertex, ...]]:
     """Chain FEdges into ViewEdges by walking the adjacency graph."""
     vertex_fedges: dict[int, list[int]] = {}
     for fe in fedges:
         for sv_id in (fe.vertex_a, fe.vertex_b):
             vertex_fedges.setdefault(sv_id, []).append(fe.id)
-
-    # Total incident FEdges per SVertex (used to break chains at corners)
-    vertex_total_degree: dict[int, int] = {sv: len(fids) for sv, fids in vertex_fedges.items()}
 
     # Also count same-nature incident FEdges per vertex per nature
     vertex_nature_degree: dict[tuple[int, str], int] = {}
@@ -224,13 +227,15 @@ def _chain_view_edges(
             prv = prev_edge[fid]
             fedges[fid] = FEdge(
                 id=fid, vertex_a=fedges[fid].vertex_a, vertex_b=fedges[fid].vertex_b,
-                nature=fedges[fid].nature, mesh_edge_key=fedges[fid].mesh_edge_key,
+                nature=fedges[fid].nature, natures=fedges[fid].natures,
+                mesh_edge_key=fedges[fid].mesh_edge_key,
                 next_edge=nxt, prev_edge=prv, view_edge=len(view_edges),
             )
 
         view_edges.append(ViewEdge(
             id=len(view_edges), edge_a=chain_ids[0], edge_b=chain_ids[-1],
             vertex_a=start_vv_id, vertex_b=end_vv_id, nature=first_fe.nature,
+            natures=first_fe.natures, closed=is_loop,
         ))
 
     view_vertices = [vv for vv in view_vertices if vv.id >= 0 and vv.svertex is not None]
@@ -326,7 +331,7 @@ def compute_edges_visibility(
         new_view_edges.append(ViewEdge(
             id=ve.id, edge_a=ve.edge_a, edge_b=ve.edge_b,
             vertex_a=ve.vertex_a, vertex_b=ve.vertex_b,
-            nature=ve.nature, qi=final_qi,
+            nature=ve.nature, natures=ve.natures, qi=final_qi, closed=ve.closed,
         ))
 
     return ViewMap(
@@ -505,6 +510,7 @@ def split_fedges_at_tvertices(
                 vertex_a=start_sv,
                 vertex_b=sv_id,
                 nature=fe.nature,
+                natures=fe.natures,
                 mesh_edge_key=fe.mesh_edge_key,
                 prev_edge=prev_id if prev_id != fe_id else None,
                 view_edge=fe.view_edge,
@@ -526,6 +532,7 @@ def split_fedges_at_tvertices(
             vertex_a=start_sv,
             vertex_b=fe.vertex_b,
             nature=fe.nature,
+            natures=fe.natures,
             mesh_edge_key=fe.mesh_edge_key,
             prev_edge=prev_id,
             next_edge=fe.next_edge,
@@ -547,13 +554,13 @@ def split_fedges_at_tvertices(
             # We can mutate now? No — FEdge is frozen. Need to replace.
             new_fedges[chain[k]] = FEdge(
                 id=a_fe.id, vertex_a=a_fe.vertex_a, vertex_b=a_fe.vertex_b,
-                nature=a_fe.nature, mesh_edge_key=a_fe.mesh_edge_key,
+                nature=a_fe.nature, natures=a_fe.natures, mesh_edge_key=a_fe.mesh_edge_key,
                 next_edge=b_fe.id, prev_edge=a_fe.prev_edge,
                 view_edge=a_fe.view_edge,
             )
             new_fedges[chain[k + 1]] = FEdge(
                 id=b_fe.id, vertex_a=b_fe.vertex_a, vertex_b=b_fe.vertex_b,
-                nature=b_fe.nature, mesh_edge_key=b_fe.mesh_edge_key,
+                nature=b_fe.nature, natures=b_fe.natures, mesh_edge_key=b_fe.mesh_edge_key,
                 next_edge=b_fe.next_edge, prev_edge=a_fe.id,
                 view_edge=b_fe.view_edge,
             )
@@ -562,7 +569,7 @@ def split_fedges_at_tvertices(
             pfe = new_fedges[fe.prev_edge]
             new_fedges[fe.prev_edge] = FEdge(
                 id=pfe.id, vertex_a=pfe.vertex_a, vertex_b=pfe.vertex_b,
-                nature=pfe.nature, mesh_edge_key=pfe.mesh_edge_key,
+                nature=pfe.nature, natures=pfe.natures, mesh_edge_key=pfe.mesh_edge_key,
                 next_edge=chain[0], prev_edge=pfe.prev_edge,
                 view_edge=pfe.view_edge,
             )
@@ -571,6 +578,7 @@ def split_fedges_at_tvertices(
                 vertex_a=new_fedges[chain[0]].vertex_a,
                 vertex_b=new_fedges[chain[0]].vertex_b,
                 nature=new_fedges[chain[0]].nature,
+                natures=new_fedges[chain[0]].natures,
                 mesh_edge_key=new_fedges[chain[0]].mesh_edge_key,
                 next_edge=new_fedges[chain[0]].next_edge,
                 prev_edge=fe.prev_edge,
@@ -612,7 +620,7 @@ def split_fedges_at_tvertices(
         new_view_edges[ve_id] = ViewEdge(
             id=ve.id, edge_a=edge_a, edge_b=edge_b,
             vertex_a=ve.vertex_a, vertex_b=ve.vertex_b,
-            nature=ve.nature, qi=ve.qi,
+            nature=ve.nature, natures=ve.natures, qi=ve.qi, closed=ve.closed,
         )
 
     return ViewMap(

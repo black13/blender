@@ -46,7 +46,7 @@
                                          ▼
                                    StyleModule  style.py
                                    ── Predicates (QI, nature, steerable, boolean)
-                                   ── Shaders (thickness, color, jitter, bezier, texture)
+                                   ── Shaders (thickness, color, jitter, texture)
                                    ── execute(view_map) → list[Stroke]
                                          │
                                          ▼
@@ -82,12 +82,11 @@ pyfreestyle/
 │
 ├── chaining.py              Chain, chain_feature_edges()
 ├── style.py                 Predicate1D, QI/Nature/Steerable/Boolean predicates,
-│                            Shader, 12 shaders (thickness, color, jitter, bezier, texture),
+│                            Shader, stroke styling (thickness, color, jitter, texture),
 │                            Stroke, StrokeVertex, StyleModule, strokes_to_layered_pdf()
 ├── canvas.py                Canvas (named layered stroke compositing)
 │
 ├── hatching.py              hatch_faces(), bucket_faces(), FacetGroup
-├── bezier.py                BezierSegment, fit_curves() (Schneider algorithm)
 ├── noise.py                 noise_2d(), noise_1d(), turbulence(), turbulent_offset()
 ├── steerable.py             SteerableViewMap (directional edge bucket)
 ├── textures.py              StrokeTexture, burin_taper(), needle_point(),
@@ -135,7 +134,6 @@ All 8 kinds classified:
 | `BlendShader` | Weighted blend of two shaders |
 | `JitterShader` | Perlin noise position displacement |
 | `TextureThicknessShader` | 1D texture pattern → variable thickness |
-| (via `StyleModule.execute(bezier_fit=True)`) | Cubic Bezier smoothing |
 
 ## Engraving texture presets
 
@@ -157,7 +155,7 @@ Feature class.   ✓ all 8 kinds
 ViewMap data     ✓ SVertex, FEdge, ViewEdge, ViewVertex, ViewMap
 ViewMap builder  ✓ steps 1,2,4 (projection, T-vertices, QI)
 Grid/ray-cast    ✓ voxel grid + Möller-Trumbore
-Stroke/Shader    ✓ 12 shaders, 7 predicates, StyleModule
+Stroke/Shader    ✓ polyline stroke pipeline, predicates, shaders, StyleModule
 Chain            ✓ topological chaining
 Canvas           ✓ layered compositing
 Bezier/FitCurve  ✓ Schneider algorithm

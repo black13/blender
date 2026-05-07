@@ -12,8 +12,8 @@ Key concepts from the original API:
   Stroke           — a chain of 2D points with attributes
   StrokeVertex     — one point in a stroke with color + thickness
 
-See source/blender/freestyle/intern/python/BPy_Operators.cpp and
-release/scripts/freestyle/style_modules/ for the original implementation.
+This is modeled after the historical Freestyle operator/style-module API,
+but stands on its own and does not depend on the old Blender source tree.
 """
 
 from __future__ import annotations
@@ -42,6 +42,8 @@ class StrokeVertex:
     color: tuple[float, float, float] = (0.0, 0.0, 0.0)
     t: float = 0.0  # normalized position along the stroke (0=start, 1=end)
     curvilinear_abscissa: float = 0.0  # distance from start along the stroke
+    anchor: bool = True  # structural node: keep these points exact
+    segment_u: float = 0.0  # local 0→1 position between anchor nodes
 
 
 @dataclass
@@ -167,7 +169,7 @@ class NatureUP1D(Predicate1D):
         self._nature = nature
 
     def __call__(self, edge: ViewEdge, view_map: ViewMap) -> bool:
-        return edge.nature == self._nature
+        return edge.nature == self._nature or self._nature in edge.natures
 
 
 class NotUP1D(Predicate1D):
@@ -385,12 +387,73 @@ def lerp(a: float, b: float, t: float) -> float:
     return a + t * (b - a)
 
 
+def _copy_stroke_vertex(
+    sv: StrokeVertex,
+    *,
+    point: Vec2 | None = None,
+    thickness: float | None = None,
+    color: tuple[float, float, float] | None = None,
+    anchor: bool | None = None,
+    segment_u: float | None = None,
+) -> StrokeVertex:
+    return StrokeVertex(
+        point=sv.point if point is None else point,
+        thickness=sv.thickness if thickness is None else thickness,
+        color=sv.color if color is None else color,
+        t=sv.t,
+        curvilinear_abscissa=sv.curvilinear_abscissa,
+        anchor=sv.anchor if anchor is None else anchor,
+        segment_u=sv.segment_u if segment_u is None else segment_u,
+    )
+
+
+def _ensure_wobble_samples(stroke: Stroke, *, max_step: float) -> None:
+    """Insert non-anchor samples between structural nodes for wobble shaders.
+
+    Existing stroke vertices are treated as anchor nodes: they stay fixed so
+    connections remain clean. Intermediate samples are inserted only once.
+    """
+    if len(stroke.vertices) < 2:
+        return
+    if any(not sv.anchor for sv in stroke.vertices):
+        return
+
+    import math as _math
+
+    resampled: list[StrokeVertex] = [_copy_stroke_vertex(stroke.vertices[0], segment_u=0.0)]
+    for start, end in zip(stroke.vertices, stroke.vertices[1:]):
+        x0, y0 = start.point
+        x1, y1 = end.point
+        dx = x1 - x0
+        dy = y1 - y0
+        length = _math.hypot(dx, dy)
+        steps = max(1, int(_math.ceil(length / max_step)))
+
+        for i in range(1, steps):
+            u = i / steps
+            point = (lerp(x0, x1, u), lerp(y0, y1, u))
+            color = tuple(lerp(c0, c1, u) for c0, c1 in zip(start.color, end.color, strict=True))
+            resampled.append(
+                StrokeVertex(
+                    point=point,
+                    thickness=lerp(start.thickness, end.thickness, u),
+                    color=color,
+                    anchor=False,
+                    segment_u=u,
+                )
+            )
+
+        resampled.append(_copy_stroke_vertex(end, segment_u=0.0))
+
+    stroke.vertices = resampled
+
+
 class JitterShader(Shader):
     """Add perlin-noise displacement to stroke points for hand-drawn effect.
 
     Mimics the C++ StrokeNoiseShader / Noise::turbulence pattern.
-    Each vertex is displaced by noise_2d applied to its screen-space
-    position, scaled by amplitude.
+    Structural nodes remain exact; wobble is inserted only between them and
+    tapers to zero as it reaches each node.
     """
 
     def __init__(self, amplitude: float = 2.0, frequency: float = 0.05) -> None:
@@ -400,10 +463,16 @@ class JitterShader(Shader):
     def shade(self, stroke: Stroke) -> None:
         import math as _math
         from .noise import noise_2d
+
+        sample_step = max(4.0, min(12.0, 0.5 / max(self._frequency, 1.0e-6)))
+        _ensure_wobble_samples(stroke, max_step=sample_step)
         for sv in stroke.vertices:
+            if sv.anchor:
+                continue
             x, y = sv.point
-            dx = noise_2d(x * self._frequency, y * self._frequency) * self._amplitude
-            dy = noise_2d(y * self._frequency + 100.0, x * self._frequency + 200.0) * self._amplitude
+            weight = _math.sin(_math.pi * sv.segment_u)
+            dx = noise_2d(x * self._frequency, y * self._frequency) * self._amplitude * weight
+            dy = noise_2d(y * self._frequency + 100.0, x * self._frequency + 200.0) * self._amplitude * weight
             sv.point = (x + dx, y + dy)
 
 
@@ -454,18 +523,18 @@ class PencilShader(Shader):
         self._density = density
 
     def shade(self, stroke: Stroke) -> None:
-        import random
+        import math as _math
         from .noise import noise_2d
 
-        # Per-stroke pseudo-random seed so grain is consistent within a stroke
-        rng = random.Random(hash(tuple(stroke.vertices[0].point) if stroke.vertices else 0) & 0x7FFFFFFF)
+        _ensure_wobble_samples(stroke, max_step=8.0)
 
         for sv in stroke.vertices:
             x, y = sv.point
+            weight = 0.0 if sv.anchor else _math.sin(_math.pi * sv.segment_u)
 
             # Position wobble
-            dx = noise_2d(x * 0.03, y * 0.03 + 100.0) * self._jitter
-            dy = noise_2d(y * 0.03, x * 0.03 + 200.0) * self._jitter
+            dx = noise_2d(x * 0.03, y * 0.03 + 100.0) * self._jitter * weight
+            dy = noise_2d(y * 0.03, x * 0.03 + 200.0) * self._jitter * weight
 
             # Thickness grain: micro-variation
             grain = 1.0 + noise_2d(x * self._density, y * self._density) * self._grain
@@ -521,16 +590,11 @@ class StyleModule:
     def execute(
         self,
         view_map: ViewMap,
-        *,
-        bezier_fit: bool = False,
-        bezier_tolerance: float = 3.0,
     ) -> list[Stroke]:
         """Run the module against a ViewMap and return rendered strokes.
 
         Args:
             view_map: The ViewMap to render from.
-            bezier_fit: If True, smooth polyline strokes with cubic Bezier curves.
-            bezier_tolerance: Max pixel error for Bezier fitting (when enabled).
 
         Steps:
           1. Select ViewEdges matching all predicates.
@@ -540,8 +604,7 @@ class StyleModule:
         strokes: list[Stroke] = []
         for ve in view_map.view_edges:
             if not self._selectors or all(p(ve, view_map) for p in self._selectors):
-                stroke = _view_edge_to_stroke(ve, view_map,
-                    bezier_fit=bezier_fit, bezier_tolerance=bezier_tolerance)
+                stroke = _view_edge_to_stroke(ve, view_map)
                 if stroke.vertices:
                     for shader in self._shaders:
                         shader.shade(stroke)
@@ -582,15 +645,8 @@ class Operators:
 def _view_edge_to_stroke(
     ve: ViewEdge,
     view_map: ViewMap,
-    *,
-    bezier_fit: bool = False,
-    bezier_tolerance: float = 3.0,
 ) -> Stroke:
-    """Walk an FEdge chain and convert to a Stroke with projected 2D points.
-
-    When bezier_fit=True, applies cubic Bezier fitting (Schneider algorithm)
-    to smooth the polyline into curves, then dense-samples the Bezier segments.
-    """
+    """Walk an FEdge chain and convert it to a projected polyline stroke."""
     stroke = Stroke(nature=ve.nature)
     fid = ve.edge_a
     seen: set[int] = set()
@@ -613,18 +669,15 @@ def _view_edge_to_stroke(
     if ve.is_closed and len(raw_points) > 2:
         raw_points.append(raw_points[0])
 
-    if bezier_fit and len(raw_points) >= 3:
-        from .bezier import fit_curves
-        segments = fit_curves(raw_points, error_tolerance=bezier_tolerance)
-        for seg in segments:
-            verts = seg.build(num_segments=16)
-            for v in verts:
-                stroke.vertices.append(StrokeVertex(point=v))
-    else:
-        for p in raw_points:
-            stroke.vertices.append(StrokeVertex(point=p))
+    for p in raw_points:
+        stroke.vertices.append(StrokeVertex(point=p))
 
     return stroke
+
+
+def _stroke_width_to_pdf_points(width: float, mm_to_pt: float) -> float:
+    adjusted = width * 0.5 if width < 1.0 else width
+    return max(0.1, adjusted * mm_to_pt)
 
 
 def strokes_to_layered_pdf(
@@ -638,39 +691,22 @@ def strokes_to_layered_pdf(
     StrokeVertex attributes.  The first vertex of each stroke determines
     the overall stroke color; thickness is averaged.
     """
-    from .pdf import (
-        LayerSpec,
-        _build_pdf,
-        _chain_commands,
-        _format_number,
-        _parse_hex_color,
-    )
-    from .chaining import Chain
-    from .mesh import Mesh
+    from .pdf import _build_pdf, _format_number
 
     # Convert pixel stroke coordinates to physical mm
     scale_x = camera.paper_width_mm / camera.image_width
     scale_y = camera.paper_height_mm / camera.image_height
     mm_to_pt = 72.0 / 25.4  # mm → PDF points
 
-    # Group strokes by color
-    color_groups: dict[tuple[int, int, int], list[Stroke]] = {}
-    for stroke in strokes:
-        if not stroke.vertices:
-            continue
-        # Quantize color to 8-bit for grouping
-        key = tuple(min(255, max(0, int(c * 255))) for c in stroke.vertices[0].color)
-        color_groups.setdefault(key, []).append(stroke)
-
     commands: list[str] = []
-    for (r8, g8, b8), group in color_groups.items():
-        r = r8 / 255.0
-        g = g8 / 255.0
-        b_ = b8 / 255.0
+    for stroke in strokes:
+        if len(stroke.vertices) < 2:
+            continue
 
-        # Average thickness — now in mm, convert to PDF points
-        avg_t = sum(sv.thickness for s in group for sv in s.vertices) / max(1, sum(len(s.vertices) for s in group))
-        stroke_w_pt = max(0.1, avg_t * mm_to_pt)
+        first = stroke.vertices[0]
+        r, g, b_ = first.color
+        avg_t = sum(sv.thickness for sv in stroke.vertices) / len(stroke.vertices)
+        stroke_w_pt = _stroke_width_to_pdf_points(avg_t, mm_to_pt)
 
         commands.extend((
             f"{_format_number(stroke_w_pt)} w",
@@ -678,18 +714,14 @@ def strokes_to_layered_pdf(
             f"{_format_number(r)} {_format_number(g)} {_format_number(b_)} RG",
         ))
 
-        for stroke in group:
-            if len(stroke.vertices) < 2:
-                continue
-            first = stroke.vertices[0]
-            y_mm = camera.paper_height_mm - first.point[1] * scale_y
-            commands.append(f"{_format_number(first.point[0] * scale_x * mm_to_pt)} {_format_number(y_mm * mm_to_pt)} m")
-            for sv in stroke.vertices[1:]:
-                y_mm = camera.paper_height_mm - sv.point[1] * scale_y
-                commands.append(f"{_format_number(sv.point[0] * scale_x * mm_to_pt)} {_format_number(y_mm * mm_to_pt)} l")
-            if stroke.is_closed:
-                commands.append("h")
-            commands.append("S")
+        y_mm = camera.paper_height_mm - first.point[1] * scale_y
+        commands.append(f"{_format_number(first.point[0] * scale_x * mm_to_pt)} {_format_number(y_mm * mm_to_pt)} m")
+        for sv in stroke.vertices[1:]:
+            y_mm = camera.paper_height_mm - sv.point[1] * scale_y
+            commands.append(f"{_format_number(sv.point[0] * scale_x * mm_to_pt)} {_format_number(y_mm * mm_to_pt)} l")
+        if stroke.is_closed:
+            commands.append("h")
+        commands.append("S")
 
     content = ("\n".join(commands) + "\n").encode("ascii")
     page_w_pt = camera.paper_width_mm * mm_to_pt

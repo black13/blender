@@ -7,10 +7,6 @@
   "python.testing.autoTestDiscoverOnSaveEnabled": true,
   "files.watcherExclude": {
     "**/__pycache__/**": true,
-    "**/output/**": true,
-    "**/build_files/**": true,
-    "**/source/**": true,
-    "**/intern/**": true,
-    "**/extern/**": true
+    "**/output/**": true
   }
 }

@@ -1,3 +1,4 @@
+import inspect
 import math
 from pathlib import Path
 
@@ -9,11 +10,17 @@ from pyfreestyle import (
     ExpectedMeasurements,
     FEdge,
     Grid,
+    JitterShader,
     Mesh,
+    NatureUP1D,
+    PencilShader,
     PipelineSpec,
     PyFreestyleKit,
     SceneSource,
     SVertex,
+    Stroke,
+    StrokeVertex,
+    StyleModule,
     Triangle,
     WEdge,
     WFace,
@@ -852,6 +859,7 @@ def test_view_map_cube_silhouette_is_one_closed_chain():
     assert vm.total_view_vertices == 0  # closed loop, no endpoints
     ve = vm.view_edges[0]
     assert ve.nature == "silhouette"
+    assert ve.is_closed
     assert ve.edge_a != ve.edge_b  # multi-edge
 
     # Verify chaining: walk from edge_a through next_edge
@@ -894,6 +902,32 @@ def test_view_map_fedges_have_correct_nature():
         assert fe.nature == "silhouette"
         assert fe.vertex_a != fe.vertex_b
         assert fe.mesh_edge_key is not None
+
+
+def test_view_map_preserves_all_feature_kinds_and_prefers_silhouette():
+    mesh = make_cube()
+    we = build_winged_edge(mesh)
+    cam = make_front_camera()
+    vm = compute_initial_view_edges(
+        we,
+        cam,
+        include_border=False,
+        include_silhouette=True,
+        include_crease=True,
+        include_edge_mark=False,
+        crease_angle_degrees=30,
+    )
+
+    assert vm.total_fedges == 12
+
+    silhouette_fedges = [fe for fe in vm.fedges if "silhouette" in fe.natures]
+    assert len(silhouette_fedges) == 4
+    assert all(fe.nature == "silhouette" for fe in silhouette_fedges)
+    assert all(fe.natures == frozenset({"crease", "silhouette"}) for fe in silhouette_fedges)
+
+    crease_only_fedges = [fe for fe in vm.fedges if fe.natures == frozenset({"crease"})]
+    assert len(crease_only_fedges) == 8
+    assert any("silhouette" in ve.natures and NatureUP1D("crease")(ve, vm) for ve in vm.view_edges)
 
 
 def test_view_map_no_features_yields_empty():
@@ -1289,3 +1323,60 @@ def test_ridge_valley_threshold():
     rv_low = classify_ridges_and_valleys(we, cam, curvature_threshold=0.01)
     rv_high = classify_ridges_and_valleys(we, cam, curvature_threshold=10.0)
     assert len(rv_high) <= len(rv_low)
+
+
+def test_style_module_execute_is_polyline_only():
+    params = tuple(inspect.signature(StyleModule.execute).parameters)
+
+    assert params == ("self", "view_map")
+
+
+def test_jitter_shader_preserves_anchor_nodes_and_adds_wobble():
+    stroke = Stroke(vertices=[
+        StrokeVertex(point=(0.0, 0.0)),
+        StrokeVertex(point=(50.0, 0.0)),
+        StrokeVertex(point=(100.0, 0.0)),
+    ])
+
+    JitterShader(amplitude=4.0, frequency=0.05).shade(stroke)
+
+    anchors = [sv for sv in stroke.vertices if sv.anchor]
+    assert [sv.point for sv in anchors] == [(0.0, 0.0), (50.0, 0.0), (100.0, 0.0)]
+    assert len(stroke.vertices) > 3
+    assert any((not sv.anchor) and abs(sv.point[1]) > 1.0e-6 for sv in stroke.vertices)
+
+
+def test_pencil_shader_preserves_segment_endpoints():
+    stroke = Stroke(vertices=[
+        StrokeVertex(point=(0.0, 0.0), thickness=1.0),
+        StrokeVertex(point=(40.0, 0.0), thickness=1.0),
+    ])
+
+    PencilShader(jitter_amplitude=1.0, grain_scale=0.2, pressure_vary=0.1, density=3.0).shade(stroke)
+
+    anchors = [sv for sv in stroke.vertices if sv.anchor]
+    assert [sv.point for sv in anchors] == [(0.0, 0.0), (40.0, 0.0)]
+    assert len(stroke.vertices) > 2
+
+
+def test_styled_pdf_uses_per_stroke_widths(tmp_path: Path):
+    from pyfreestyle.style import strokes_to_layered_pdf
+
+    camera = default_camera(image_width=100, image_height=100, paper_width_mm=100.0, paper_height_mm=100.0)
+    strokes = [
+        Stroke(vertices=[
+            StrokeVertex(point=(10.0, 10.0), thickness=0.4, color=(0.0, 0.0, 0.0)),
+            StrokeVertex(point=(20.0, 10.0), thickness=0.4, color=(0.0, 0.0, 0.0)),
+        ]),
+        Stroke(vertices=[
+            StrokeVertex(point=(10.0, 20.0), thickness=1.2, color=(0.0, 0.0, 0.0)),
+            StrokeVertex(point=(20.0, 20.0), thickness=1.2, color=(0.0, 0.0, 0.0)),
+        ]),
+    ]
+
+    path = tmp_path / "styled.pdf"
+    strokes_to_layered_pdf(str(path), strokes, camera)
+    pdf = path.read_bytes()
+
+    assert b"0.567 w" in pdf
+    assert b"3.402 w" in pdf

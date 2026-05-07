@@ -3,7 +3,7 @@
 This document describes the initial small-scope prototype.
 
 The current authoritative project direction is
-[plan.md](/Users/jjosburn/Documents/programming/cmake-cpp-linedraw-blender/blender/plan.md:1),
+[plan.md](/Users/jjosburn/Documents/programming/cmake-cpp-linedraw-blender/python-freestyle/plan.md:1),
 which explicitly prioritizes faithfulness to the original Freestyle pipeline
 over compact Python structure.
 
