@@ -11,6 +11,7 @@ from .curvature import (
 )
 from .features import FeatureEdge, classify_feature_edges, classify_feature_edges_we, classify_material_boundaries, classify_ridges_and_valleys, classify_suggestive_contours
 from .grid import Grid, Triangle, triangulate_winged_edge
+from .geometry_truth import GeometryChecks, GeometryTruth, compute_geometry_truth, validate_geometry_truth
 from .hatching import FacetGroup, bucket_faces, hatch_faces
 from .kit import PyFreestyleKit, starter_kit
 from .mesh import Mesh
@@ -88,6 +89,8 @@ __all__ = [
     "FaceFillSpec",
     "FEdge",
     "FeatureEdge",
+    "GeometryChecks",
+    "GeometryTruth",
     "bucket_faces",
     "FacetGroup",
     "Grid",
@@ -141,6 +144,7 @@ __all__ = [
     "classify_material_boundaries",
     "classify_ridges_and_valleys",
     "classify_suggestive_contours",
+    "compute_geometry_truth",
     "compute_edges_visibility",
     "compute_initial_view_edges",
     "compute_t_vertices",
@@ -163,6 +167,7 @@ __all__ = [
     "regular_ngon",
     "regular_prism",
     "triangulate_winged_edge",
+    "validate_geometry_truth",
     "WalkthroughReport",
     "build_winged_edge",
     "build_walkthrough_report",

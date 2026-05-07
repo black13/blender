@@ -33,6 +33,7 @@ from pyfreestyle import (
     classify_feature_edges_we,
     classify_ridges_and_valleys,
     classify_suggestive_contours,
+    compute_geometry_truth,
     compute_edges_visibility,
     compute_initial_view_edges,
     cylinder,
@@ -43,11 +44,13 @@ from pyfreestyle import (
     extract_lines,
     extrude_polygon,
     hollow_prism,
+    icosphere,
     mesh_from_stl_bytes,
     orthographic_camera,
     regular_ngon,
     starter_kit,
     triangulate_winged_edge,
+    validate_geometry_truth,
     build_walkthrough_report,
     build_winged_edge,
     verification_cases,
@@ -989,6 +992,61 @@ def test_view_map_view_edges_are_valid():
             seen.add(fid)
             assert vm.fedges[fid].view_edge == ve.id
             fid = vm.fedges[fid].next_edge
+
+
+def test_geometry_truth_cube_front_view_matches_visible_front_face_boundary():
+    mesh = make_cube()
+    cam = make_front_camera()
+
+    truth = compute_geometry_truth(mesh, cam)
+    checks = validate_geometry_truth(truth)
+
+    assert truth.front_facing_faces == (0,)
+    assert truth.visible_faces == (0,)
+    assert truth.hidden_front_facing_faces == ()
+    assert len(truth.silhouette_edges) == 4
+    assert truth.border_edge_keys == ()
+    assert len(truth.silhouette_chains) == 1
+    assert truth.silhouette_chains[0].closed
+    assert checks.closed_silhouette_chains == 1
+    assert checks.open_silhouette_chains == 0
+    assert checks.dangling_silhouette_vertices == ()
+    assert checks.branching_silhouette_vertices == ()
+    assert {edge.adjacent_faces[0] for edge in truth.silhouette_edges} == {0}
+
+
+def test_geometry_truth_plane_front_view_has_visible_border_not_silhouette():
+    mesh = make_plane()
+    cam = make_front_camera()
+
+    truth = compute_geometry_truth(mesh, cam)
+    checks = validate_geometry_truth(truth)
+
+    assert truth.front_facing_faces == (0,)
+    assert truth.visible_faces == (0,)
+    assert truth.silhouette_edges == ()
+    assert len(truth.border_edges) == 4
+    assert len(truth.boundary_edges) == 4
+    assert truth.silhouette_chains == ()
+    assert checks.closed_silhouette_chains == 0
+    assert checks.open_silhouette_chains == 0
+
+
+def test_geometry_truth_icosahedron_has_one_closed_silhouette_loop():
+    mesh = icosphere(subdivisions=0)
+    cam = default_camera()
+
+    truth = compute_geometry_truth(mesh, cam)
+    checks = validate_geometry_truth(truth)
+
+    assert len(truth.visible_faces) == 10
+    assert len(truth.silhouette_edges) == 6
+    assert len(truth.silhouette_chains) == 1
+    assert truth.silhouette_chains[0].closed
+    assert checks.closed_silhouette_chains == 1
+    assert checks.open_silhouette_chains == 0
+    assert checks.dangling_silhouette_vertices == ()
+    assert checks.branching_silhouette_vertices == ()
 
 
 def test_view_map_fedges_reference_view_vertices():
