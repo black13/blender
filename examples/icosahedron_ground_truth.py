@@ -24,6 +24,7 @@ from pyfreestyle import (
     compute_geometry_truth,
     default_camera,
     icosphere,
+    shade_faces,
     validate_geometry_truth,
     write_chains_pdf_with_faces,
 )
@@ -33,7 +34,26 @@ camera = default_camera()
 truth = compute_geometry_truth(mesh, camera)
 checks = validate_geometry_truth(truth)
 
-face_fills = [FaceFillSpec(face_ids=(face_id,), fill="#efefef") for face_id in truth.visible_faces]
+# Keep the visible facets legible instead of merging them into one flat mass.
+# Subtle per-face shading plus a hairline facet stroke makes the icosahedron
+# read as triangles while preserving the silhouette as the dominant line.
+visible_faces = set(truth.visible_faces)
+face_fills = [
+    FaceFillSpec(
+        face_ids=fill.face_ids,
+        fill=fill.fill,
+        stroke="#b8b8b8",
+        stroke_width=0.18,
+    )
+    for fill in shade_faces(
+        mesh,
+        camera,
+        ambient=0.28,
+        dark="#d7d7d7",
+        light="#fbfbfb",
+    )
+    if fill.face_ids[0] in visible_faces
+]
 line_layers = [LayerSpec(chains=truth.silhouette_chains, stroke_width=0.8, stroke="#000000")]
 
 output_dir = _os.path.join(_project_root, "output")
