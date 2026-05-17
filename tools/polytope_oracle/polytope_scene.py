@@ -1220,33 +1220,17 @@ def draw_scene_panel(
     title: str,
     rect: tuple[float, float, float, float],
 ) -> None:
-    """Draw a single view panel showing all scene objects with classified edges.
+    """Draw one proof panel for a multi-object scene.
 
-    **Workflow.**
-
-    1. Project all world-space vertices through the panel camera.
-    2. Scale the projected points to fit within the target rect (preserving
-       aspect ratio) using ``fit_points_to_rect``.
-    3. For each object, iterate over its edges and classify by visibility:
-
-       * **Silhouette** — exactly 1 of the 2 adjacent faces visible → bold,
-         dark line.  This is the silhouette boundary of the visible surface.
-       * **Visible face edge** — both adjacent faces visible → medium,
-         medium-gray line.  These are internal edges on the visible surface
-         (not silhouette boundaries).
-       * **Hidden edge** — neither adjacent face visible → dashed, light-gray
-         line.  These are edges that are entirely on the hidden side of the
-         object and are drawn to show the full wireframe.
-       * **Border edge** — only 1 adjacent face total → solid, medium-
-         light line.  No border edges exist in our closed polytope corpus.
-
-    4. Draw a light rect border around each panel for visual bounding.
+    **Rendering order.**  First, visible (face_vis) faces are filled with a
+    warm off-white tone so each object reads as a solid 3D volume.  Then
+    edges are drawn on top using the same classification as the single-
+    polytope panels: silhouette bold, interior-visible medium, hidden dashed.
     """
     x0, y0, width, height = rect
     pdf.text(x0, y0 + height + mm_to_pts(2.2), title,
              font="Helvetica-Bold", size=9.5, gray=0.0)
 
-    # Project all world-space vertices through this camera.
     all_world_verts = np.vstack([obj.world_vertices() for obj in scene.objects])
     projected = project_points(camera, all_world_verts)
 
@@ -1255,42 +1239,51 @@ def draw_scene_panel(
 
     for obj_idx, obj in enumerate(scene.objects):
         nv = len(obj.polytope.vertices)
-
-        # Fit this object's projected points into the shared panel rect.
-        # Each object contributes its own subset, but all objects share the
-        # same scale+offset so relative sizes are preserved.
         mapped_subset = fit_points_to_rect(
             projected[vert_offset:vert_offset + nv],
             rect,
         )
         all_mapped[vert_offset:vert_offset + nv] = mapped_subset
 
-        epf = polytope_edge_faces(obj.polytope)
         vis = face_vis[obj_idx]["visible"]
+        epf = polytope_edge_faces(obj.polytope)
 
+        # --- face fills: paint visible faces ---------------------------------
+        for face_id, face in enumerate(obj.polytope.faces):
+            if face_id not in vis:
+                continue
+            pts = [tuple(all_mapped[vert_offset + vid]) for vid in face]
+            if len(pts) < 3:
+                continue
+            pdf.save_state()
+            pdf.content.set_fill_gray(0.96)
+            pdf.content.set_stroke_gray(1.0)
+            pdf.content.move_to(*pts[0])
+            for p in pts[1:]:
+                pdf.content.line_to(*p)
+            pdf.content.close_path()
+            pdf.content.fill()
+            pdf.restore_state()
+
+        # --- edge strokes on top of fills ------------------------------------
         for edge, faces in epf.items():
             a_idx = vert_offset + edge[0]
             b_idx = vert_offset + edge[1]
             pts = [tuple(all_mapped[a_idx]), tuple(all_mapped[b_idx])]
 
             if len(faces) == 1:
-                # Border edge (open mesh boundary).
                 _pdf_polyline(pdf, pts, width=0.62, gray=0.18)
             else:
                 vis_count = sum(1 for fid in faces if fid in vis)
                 if vis_count == 1:
-                    # Silhouette — the boundary of the visible surface.
                     _pdf_polyline(pdf, pts, width=0.95, gray=0.02)
                 elif vis_count == 2:
-                    # Both faces visible — internal edge on visible surface.
                     _pdf_polyline(pdf, pts, width=0.45, gray=0.45)
                 else:
-                    # Neither face visible — hidden edge behind the object.
                     _pdf_polyline(pdf, pts, width=0.45, gray=0.82, dashed=True)
 
         vert_offset += nv
 
-    # Panel border.
     pdf.save_state()
     pdf.line_width(0.35)
     pdf.stroke_gray(0.82)

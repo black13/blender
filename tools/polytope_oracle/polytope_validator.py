@@ -431,6 +431,12 @@ def validate_polytope(polytope: Polytope, *, description: str,
     used_vertices = {vertex_id for face in polytope.faces for vertex_id in face}
     checks["all_vertices_used"] = len(used_vertices) == vertex_count
 
+    # Duplicate vertex positions would create zero-length edges and break
+    # the winged-edge builder's assumption that every edge connects two
+    # distinct vertices.  We round to 12 decimal places (≈ 1e-12) before
+    # comparison because float64 arithmetic on the same input coordinates
+    # should produce identical bits, but a small tolerance guards against
+    # accidental near-duplicates from ill-conditioned geometric constructions.
     duplicate_positions = False
     seen_positions: set[tuple[float, float, float]] = set()
     for vertex in polytope.vertices:
@@ -637,6 +643,13 @@ def pdf_polyline(pdf: PurePDF, points: list[tuple[float, float]], width: float,
 
 def draw_panel(pdf: PurePDF, polytope: Polytope, camera: TrustedCamera,
                title: str, rect: tuple[float, float, float, float]) -> None:
+    """Draw one proof panel: face fills + classified edges.
+
+    Visible (front-facing) faces are filled with a warm off-white tone so the
+    solid 3D structure reads clearly.  Edges are drawn on top of the fills
+    following the same classification convention (silhouette bold, visible
+    medium, hidden dashed).
+    """
     x0, y0, width, height = rect
     pdf.text(x0, y0 + height + mm_to_pts(2.2), title, font="Helvetica-Bold", size=9.5, gray=0.0)
 
@@ -644,6 +657,28 @@ def draw_panel(pdf: PurePDF, polytope: Polytope, camera: TrustedCamera,
     mapped = fit_points_to_rect(projected, rect)
     edge_kinds = classify_edges_for_camera(polytope, camera)
 
+    # --- face fills: paint each front-facing face with a warm tone so the
+    #     isometric / orthographic views read as solid 3D objects, not just
+    #     wireframe skeletons.  Back-facing faces are left unfilled. ---------
+    for face_id, face in enumerate(polytope.faces):
+        center_world = face_center(polytope.vertices, face)
+        normal_world = face_normal(polytope.vertices, face)
+        if not camera.is_front_facing(center_world, normal_world):
+            continue
+        pts = [tuple(mapped[vid]) for vid in face]
+        if len(pts) < 3:
+            continue
+        pdf.save_state()
+        pdf.content.set_fill_gray(0.96)
+        pdf.content.set_stroke_gray(1.0)  # no stroke on fill pass
+        pdf.content.move_to(*pts[0])
+        for p in pts[1:]:
+            pdf.content.line_to(*p)
+        pdf.content.close_path()
+        pdf.content.fill()
+        pdf.restore_state()
+
+    # --- edge strokes on top of fills -------------------------------------
     for edge, kind in edge_kinds.items():
         pts = [tuple(mapped[index]) for index in edge]
         if kind == "hidden":
@@ -655,6 +690,7 @@ def draw_panel(pdf: PurePDF, polytope: Polytope, camera: TrustedCamera,
         else:
             pdf_polyline(pdf, pts, width=0.62, gray=0.18)
 
+    # --- light panel border -----------------------------------------------
     pdf.save_state()
     pdf.line_width(0.35)
     pdf.stroke_gray(0.82)
