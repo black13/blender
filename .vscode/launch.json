@@ -2,173 +2,101 @@
   "version": "0.2.0",
   "configurations": [
     {
-      "name": "PyFreestyle: Walkthrough",
-      "type": "debugpy",
+      "name": "Polytope Oracle: Cube",
+      "type": "python",
       "request": "launch",
-      "program": "${workspaceFolder}/tools/pyfreestyle_walkthrough.py",
+      "python": "/Users/jjosburn/.conda/envs/dick-und-jane-repl/bin/python3",
+      "program": "${workspaceFolder}/tools/polytope_oracle/polytope_validator.py",
       "cwd": "${workspaceFolder}",
       "console": "integratedTerminal",
-      "justMyCode": false,
-      "args": [
-        "square_prism_front",
-        "${workspaceFolder}/output/pyfreestyle/square_prism_walk_vscode",
-        "--projection",
-        "orthographic"
-      ]
+      "args": ["--case", "cube"]
     },
     {
-      "name": "Pytest: Current File",
-      "type": "debugpy",
+      "name": "Polytope Oracle: All Known Cases",
+      "type": "python",
       "request": "launch",
-      "module": "pytest",
+      "python": "/Users/jjosburn/.conda/envs/dick-und-jane-repl/bin/python3",
+      "program": "${workspaceFolder}/tools/polytope_oracle/polytope_validator.py",
       "cwd": "${workspaceFolder}",
       "console": "integratedTerminal",
-      "justMyCode": false,
-      "args": [
-        "-v",
-        "-s",
-        "${file}"
-      ]
+      "args": ["--case", "all"]
     },
     {
-      "name": "Pytest: ViewMap Tests",
-      "type": "debugpy",
+      "name": "Polytope Oracle: Custom JSON",
+      "type": "python",
       "request": "launch",
-      "module": "pytest",
+      "python": "/Users/jjosburn/.conda/envs/dick-und-jane-repl/bin/python3",
+      "program": "${workspaceFolder}/tools/polytope_oracle/polytope_validator.py",
       "cwd": "${workspaceFolder}",
       "console": "integratedTerminal",
-      "justMyCode": false,
-      "args": [
-        "-v",
-        "-s",
-        "tests/test_pyfreestyle.py",
-        "-k",
-        "view_map"
-      ]
+      "args": ["--polytope-json", "${input:polytopeJsonPath}"]
     },
     {
-      "name": "Pytest: Winged-Edge Tests",
-      "type": "debugpy",
+      "name": "Polytope Scene: All Scenes",
+      "type": "python",
       "request": "launch",
-      "module": "pytest",
+      "python": "/Users/jjosburn/.conda/envs/dick-und-jane-repl/bin/python3",
+      "program": "${workspaceFolder}/tools/polytope_oracle/polytope_scene.py",
       "cwd": "${workspaceFolder}",
       "console": "integratedTerminal",
-      "justMyCode": false,
-      "args": [
-        "-v",
-        "-s",
-        "tests/test_pyfreestyle.py",
-        "-k",
-        "winged_edge"
-      ]
+      "args": ["--scene", "all"]
     },
     {
-      "name": "Pytest: All pyfreestyle",
-      "type": "debugpy",
+      "name": "Polytope Scene: Partial Occlusion",
+      "type": "python",
       "request": "launch",
-      "module": "pytest",
+      "python": "/Users/jjosburn/.conda/envs/dick-und-jane-repl/bin/python3",
+      "program": "${workspaceFolder}/tools/polytope_oracle/polytope_scene.py",
       "cwd": "${workspaceFolder}",
       "console": "integratedTerminal",
-      "justMyCode": false,
-      "args": [
-        "-v",
-        "-s",
-        "tests/test_pyfreestyle.py"
-      ]
+      "args": ["--scene", "partial_occlusion"]
     },
     {
-      "name": "Pipeline Inspector: Cube",
-      "type": "debugpy",
+      "name": "Polytope Scene: Two Prisms",
+      "type": "python",
       "request": "launch",
-      "program": "${workspaceFolder}/tools/pyfreestyle_pipeline_inspector.py",
+      "python": "/Users/jjosburn/.conda/envs/dick-und-jane-repl/bin/python3",
+      "program": "${workspaceFolder}/tools/polytope_oracle/polytope_scene.py",
       "cwd": "${workspaceFolder}",
       "console": "integratedTerminal",
-      "justMyCode": false,
-      "args": [
-        "cube",
-        "--steps",
-        "mesh,winged_edge,features,silhouette,viewmap,render",
-        "--output",
-        "${workspaceFolder}/output/pyfreestyle/inspector"
-      ]
+      "args": ["--scene", "two_prisms"]
     },
     {
-      "name": "Pipeline Inspector: Hollow Prism",
-      "type": "debugpy",
+      "name": "Polytope Scene: Two Solids",
+      "type": "python",
       "request": "launch",
-      "program": "${workspaceFolder}/tools/pyfreestyle_pipeline_inspector.py",
+      "python": "/Users/jjosburn/.conda/envs/dick-und-jane-repl/bin/python3",
+      "program": "${workspaceFolder}/tools/polytope_oracle/polytope_scene.py",
       "cwd": "${workspaceFolder}",
       "console": "integratedTerminal",
-      "justMyCode": false,
-      "args": [
-        "hollow_square_prism",
-        "--steps",
-        "mesh,winged_edge,features,silhouette,viewmap,render",
-        "--output",
-        "${workspaceFolder}/output/pyfreestyle/inspector"
-      ]
+      "args": ["--scene", "two_solids"]
     },
     {
-      "name": "Pipeline Inspector: Interactive",
-      "type": "debugpy",
+      "name": "Oracle vs Freestyle: All Scenes",
+      "type": "python",
       "request": "launch",
-      "program": "${workspaceFolder}/tools/pyfreestyle_pipeline_inspector.py",
+      "python": "/Users/jjosburn/.conda/envs/dick-und-jane-repl/bin/python3",
+      "program": "${workspaceFolder}/tools/polytope_oracle/freestyle_comparison.py",
       "cwd": "${workspaceFolder}",
       "console": "integratedTerminal",
-      "justMyCode": false,
-      "args": [
-        "cube",
-        "--steps",
-        "all",
-        "--pause",
-        "--output",
-        "${workspaceFolder}/output/pyfreestyle/inspector"
-      ]
+      "args": ["--scene", "all"]
     },
     {
-      "name": "Example: Icosahedron Style Modules",
-      "type": "debugpy",
+      "name": "Oracle vs Freestyle: Partial Occlusion",
+      "type": "python",
       "request": "launch",
-      "program": "${workspaceFolder}/examples/icosahedron_styles.py",
+      "python": "/Users/jjosburn/.conda/envs/dick-und-jane-repl/bin/python3",
+      "program": "${workspaceFolder}/tools/polytope_oracle/freestyle_comparison.py",
       "cwd": "${workspaceFolder}",
       "console": "integratedTerminal",
-      "justMyCode": false
-    },
+      "args": ["--scene", "partial_occlusion"]
+    }
+  ],
+  "inputs": [
     {
-      "name": "Example: Icosahedron Engraved",
-      "type": "debugpy",
-      "request": "launch",
-      "program": "${workspaceFolder}/examples/icosahedron_engraved.py",
-      "cwd": "${workspaceFolder}",
-      "console": "integratedTerminal",
-      "justMyCode": false
-    },
-    {
-      "name": "Example: Icosahedron Visible Only",
-      "type": "debugpy",
-      "request": "launch",
-      "program": "${workspaceFolder}/examples/icosahedron_visible.py",
-      "cwd": "${workspaceFolder}",
-      "console": "integratedTerminal",
-      "justMyCode": false
-    },
-    {
-      "name": "Example: Icosahedron Wireframe",
-      "type": "debugpy",
-      "request": "launch",
-      "program": "${workspaceFolder}/examples/icosahedron_wire.py",
-      "cwd": "${workspaceFolder}",
-      "console": "integratedTerminal",
-      "justMyCode": false
-    },
-    {
-      "name": "Example: Icosphere All Facets",
-      "type": "debugpy",
-      "request": "launch",
-      "program": "${workspaceFolder}/examples/icosphere_all_facets.py",
-      "cwd": "${workspaceFolder}",
-      "console": "integratedTerminal",
-      "justMyCode": false
+      "id": "polytopeJsonPath",
+      "type": "promptString",
+      "description": "Path to a polytope JSON file"
     }
   ]
 }

@@ -1,0 +1,110 @@
+{
+  "version": "2.0.0",
+  "tasks": [
+    {
+      "label": "polytope-oracle: cube",
+      "type": "shell",
+      "command": "/Users/jjosburn/.conda/envs/dick-und-jane-repl/bin/python3",
+      "args": [
+        "tools/polytope_oracle/polytope_validator.py",
+        "--case",
+        "cube"
+      ],
+      "options": {
+        "cwd": "${workspaceFolder}"
+      },
+      "presentation": {
+        "reveal": "always",
+        "panel": "shared",
+        "clear": true
+      },
+      "problemMatcher": []
+    },
+    {
+      "label": "polytope-oracle: all",
+      "type": "shell",
+      "command": "/Users/jjosburn/.conda/envs/dick-und-jane-repl/bin/python3",
+      "args": [
+        "tools/polytope_oracle/polytope_validator.py",
+        "--case",
+        "all"
+      ],
+      "options": {
+        "cwd": "${workspaceFolder}"
+      },
+      "presentation": {
+        "reveal": "always",
+        "panel": "shared",
+        "clear": true
+      },
+      "problemMatcher": []
+    },
+    {
+      "label": "polytope-scene: all",
+      "type": "shell",
+      "command": "/Users/jjosburn/.conda/envs/dick-und-jane-repl/bin/python3",
+      "args": [
+        "tools/polytope_oracle/polytope_scene.py",
+        "--scene",
+        "all"
+      ],
+      "options": {
+        "cwd": "${workspaceFolder}"
+      },
+      "presentation": {
+        "reveal": "always",
+        "panel": "shared",
+        "clear": true
+      },
+      "problemMatcher": []
+    },
+    {
+      "label": "polytope-scene: partial_occlusion",
+      "type": "shell",
+      "command": "/Users/jjosburn/.conda/envs/dick-und-jane-repl/bin/python3",
+      "args": [
+        "tools/polytope_oracle/polytope_scene.py",
+        "--scene",
+        "partial_occlusion"
+      ],
+      "options": {
+        "cwd": "${workspaceFolder}"
+      },
+      "presentation": {
+        "reveal": "always",
+        "panel": "shared",
+        "clear": true
+      },
+      "problemMatcher": []
+    },
+    {
+      "label": "oracle-vs-freestyle: all",
+      "type": "shell",
+      "command": "/Users/jjosburn/.conda/envs/dick-und-jane-repl/bin/python3",
+      "args": [
+        "tools/polytope_oracle/freestyle_comparison.py",
+        "--scene",
+        "all"
+      ],
+      "options": {
+        "cwd": "${workspaceFolder}"
+      },
+      "presentation": {
+        "reveal": "always",
+        "panel": "shared",
+        "clear": true
+      },
+      "problemMatcher": []
+    },
+    {
+      "label": "full-validation-suite",
+      "dependsOn": [
+        "polytope-oracle: all",
+        "polytope-scene: all",
+        "oracle-vs-freestyle: all"
+      ],
+      "dependsOrder": "sequence",
+      "problemMatcher": []
+    }
+  ]
+}
