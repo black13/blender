@@ -1212,6 +1212,20 @@ def write_scene_pdf_proof(
     pdf.save(str(path))
 
 
+def _face_fill_gray(normal: np.ndarray) -> float:
+    """Map a unit face normal to a fill gray so top / side / front faces
+    are visually distinct.  +Y (top) = 0.88 darkest, sides = 0.91,
+    front/back = 0.94, bottom = 0.98 near-white."""
+    nx, ny, nz = abs(float(normal[0])), float(normal[1]), abs(float(normal[2]))
+    if ny > 0.6:
+        return 0.88
+    if ny < -0.6:
+        return 0.98
+    if nz > nx and nz > abs(ny):
+        return 0.94
+    return 0.91
+
+
 def draw_scene_panel(
     pdf: PurePDF,
     scene: PolytopeScene,
@@ -1248,15 +1262,17 @@ def draw_scene_panel(
         vis = face_vis[obj_idx]["visible"]
         epf = polytope_edge_faces(obj.polytope)
 
-        # --- face fills: paint visible faces ---------------------------------
+        # --- face fills: color-coded by normal direction --------------------
         for face_id, face in enumerate(obj.polytope.faces):
             if face_id not in vis:
                 continue
+            normal_world = obj.world_face_normal(face_id)
+            fill = _face_fill_gray(normal_world)
             pts = [tuple(all_mapped[vert_offset + vid]) for vid in face]
             if len(pts) < 3:
                 continue
             pdf.save_state()
-            pdf.content.set_fill_gray(0.96)
+            pdf.content.set_fill_gray(fill)
             pdf.content.set_stroke_gray(1.0)
             pdf.content.move_to(*pts[0])
             for p in pts[1:]:

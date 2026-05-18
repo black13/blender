@@ -641,14 +641,37 @@ def pdf_polyline(pdf: PurePDF, points: list[tuple[float, float]], width: float,
     pdf.restore_state()
 
 
+def _face_fill_gray(normal: np.ndarray) -> float:
+    """Map a unit face normal to a fill gray so top / side / front faces
+    are visually distinct.  The scheme is:
+
+        +Y (top)      → 0.88   darker, reads as the "roof" of the solid
+        -Y (bottom)   → 0.98   near-white, usually back-facing anyway
+        +Z (front)    → 0.94   medium-light
+        -Z (back)     → 0.97   light (back faces are usually hidden)
+        +X / -X (side) → 0.91  slightly darker, side walls
+
+    In the isometric view you can tell at a glance which faces point where.
+    """
+    nx, ny, nz = abs(float(normal[0])), float(normal[1]), abs(float(normal[2]))
+    if ny > 0.6:
+        return 0.88  # top — darkest, most prominent
+    if ny < -0.6:
+        return 0.98  # bottom — near white
+    if nz > nx and nz > abs(ny):
+        return 0.94  # front / back — medium
+    return 0.91  # side — slightly darker
+
+
 def draw_panel(pdf: PurePDF, polytope: Polytope, camera: TrustedCamera,
                title: str, rect: tuple[float, float, float, float]) -> None:
     """Draw one proof panel: face fills + classified edges.
 
-    Visible (front-facing) faces are filled with a warm off-white tone so the
-    solid 3D structure reads clearly.  Edges are drawn on top of the fills
-    following the same classification convention (silhouette bold, visible
-    medium, hidden dashed).
+    Front-facing faces are filled with a gray keyed to the face normal
+    direction (top darker, sides medium, front lighter) so the 3D
+    orientation reads instantly.  Edges are drawn on top following the
+    same classification convention (silhouette bold, visible medium,
+    hidden dashed).
     """
     x0, y0, width, height = rect
     pdf.text(x0, y0 + height + mm_to_pts(2.2), title, font="Helvetica-Bold", size=9.5, gray=0.0)
@@ -657,9 +680,8 @@ def draw_panel(pdf: PurePDF, polytope: Polytope, camera: TrustedCamera,
     mapped = fit_points_to_rect(projected, rect)
     edge_kinds = classify_edges_for_camera(polytope, camera)
 
-    # --- face fills: paint each front-facing face with a warm tone so the
-    #     isometric / orthographic views read as solid 3D objects, not just
-    #     wireframe skeletons.  Back-facing faces are left unfilled. ---------
+    # --- face fills: color-coded by normal direction so the solid reads
+    #     as a true 3D object with distinguishable top / side / front. ----
     for face_id, face in enumerate(polytope.faces):
         center_world = face_center(polytope.vertices, face)
         normal_world = face_normal(polytope.vertices, face)
@@ -668,9 +690,10 @@ def draw_panel(pdf: PurePDF, polytope: Polytope, camera: TrustedCamera,
         pts = [tuple(mapped[vid]) for vid in face]
         if len(pts) < 3:
             continue
+        fill = _face_fill_gray(normal_world)
         pdf.save_state()
-        pdf.content.set_fill_gray(0.96)
-        pdf.content.set_stroke_gray(1.0)  # no stroke on fill pass
+        pdf.content.set_fill_gray(fill)
+        pdf.content.set_stroke_gray(1.0)
         pdf.content.move_to(*pts[0])
         for p in pts[1:]:
             pdf.content.line_to(*p)
