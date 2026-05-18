@@ -2,76 +2,6 @@
   "version": "0.2.0",
   "configurations": [
     {
-      "name": "Polytope Oracle: Cube",
-      "type": "python",
-      "request": "launch",
-      "python": "/Users/jjosburn/.conda/envs/dick-und-jane-repl/bin/python3",
-      "program": "${workspaceFolder}/polytope-oracle/polytope_validator.py",
-      "cwd": "${workspaceFolder}",
-      "console": "integratedTerminal",
-      "args": ["--case", "cube"]
-    },
-    {
-      "name": "Polytope Oracle: All Known Cases",
-      "type": "python",
-      "request": "launch",
-      "python": "/Users/jjosburn/.conda/envs/dick-und-jane-repl/bin/python3",
-      "program": "${workspaceFolder}/polytope-oracle/polytope_validator.py",
-      "cwd": "${workspaceFolder}",
-      "console": "integratedTerminal",
-      "args": ["--case", "all"]
-    },
-    {
-      "name": "Polytope Oracle: Custom JSON",
-      "type": "python",
-      "request": "launch",
-      "python": "/Users/jjosburn/.conda/envs/dick-und-jane-repl/bin/python3",
-      "program": "${workspaceFolder}/polytope-oracle/polytope_validator.py",
-      "cwd": "${workspaceFolder}",
-      "console": "integratedTerminal",
-      "args": ["--polytope-json", "${input:polytopeJsonPath}"]
-    },
-    {
-      "name": "Polytope Scene: All Scenes",
-      "type": "python",
-      "request": "launch",
-      "python": "/Users/jjosburn/.conda/envs/dick-und-jane-repl/bin/python3",
-      "program": "${workspaceFolder}/polytope-oracle/polytope_scene.py",
-      "cwd": "${workspaceFolder}",
-      "console": "integratedTerminal",
-      "args": ["--scene", "all"]
-    },
-    {
-      "name": "Polytope Scene: Partial Occlusion",
-      "type": "python",
-      "request": "launch",
-      "python": "/Users/jjosburn/.conda/envs/dick-und-jane-repl/bin/python3",
-      "program": "${workspaceFolder}/polytope-oracle/polytope_scene.py",
-      "cwd": "${workspaceFolder}",
-      "console": "integratedTerminal",
-      "args": ["--scene", "partial_occlusion"]
-    },
-    {
-      "name": "Polytope Scene: Two Prisms",
-      "type": "python",
-      "request": "launch",
-      "python": "/Users/jjosburn/.conda/envs/dick-und-jane-repl/bin/python3",
-      "program": "${workspaceFolder}/polytope-oracle/polytope_scene.py",
-      "cwd": "${workspaceFolder}",
-      "console": "integratedTerminal",
-      "args": ["--scene", "two_prisms"]
-    },
-    {
-      "name": "Polytope Scene: Two Solids",
-      "type": "python",
-      "request": "launch",
-      "python": "/Users/jjosburn/.conda/envs/dick-und-jane-repl/bin/python3",
-      "program": "${workspaceFolder}/polytope-oracle/polytope_scene.py",
-      "cwd": "${workspaceFolder}",
-      "console": "integratedTerminal",
-      "args": ["--scene", "two_solids"]
-    },
-    {
       "name": "Oracle vs Freestyle: All Scenes",
       "type": "python",
       "request": "launch",
@@ -80,23 +10,6 @@
       "cwd": "${workspaceFolder}",
       "console": "integratedTerminal",
       "args": ["--scene", "all"]
-    },
-    {
-      "name": "Oracle vs Freestyle: Partial Occlusion",
-      "type": "python",
-      "request": "launch",
-      "python": "/Users/jjosburn/.conda/envs/dick-und-jane-repl/bin/python3",
-      "program": "${workspaceFolder}/tools/freestyle_comparison.py",
-      "cwd": "${workspaceFolder}",
-      "console": "integratedTerminal",
-      "args": ["--scene", "partial_occlusion"]
-    }
-  ],
-  "inputs": [
-    {
-      "id": "polytopeJsonPath",
-      "type": "promptString",
-      "description": "Path to a polytope JSON file"
     }
   ]
 }

@@ -96,8 +96,10 @@ from pathlib import Path
 
 import numpy as np
 
-ROOT = Path(__file__).resolve().parents[2]
+ROOT = Path(__file__).resolve().parents[1]
+ORACLE_DIR = ROOT.parent / "polytope-oracle"
 sys.path.insert(0, str(ROOT))
+sys.path.insert(0, str(ORACLE_DIR))
 
 # Freestyle imports (untrusted — the things we are comparing against the oracle).
 from pyfreestyle.mesh import Mesh, EdgeKey, canonical_edge
@@ -118,7 +120,7 @@ from polytope_scene import (
     SCENE_BUILDERS,
 )
 
-DEFAULT_OUTPUT_DIR = ROOT / "output" / "polytope_validation"
+DEFAULT_OUTPUT_DIR = ORACLE_DIR / "output"
 
 
 # ═══════════════════════════════════════════════════════════════════════════
