@@ -6,7 +6,7 @@
       "type": "python",
       "request": "launch",
       "python": "/Users/jjosburn/.conda/envs/dick-und-jane-repl/bin/python3",
-      "program": "${workspaceFolder}/tools/polytope_oracle/polytope_validator.py",
+      "program": "${workspaceFolder}/polytope-oracle/polytope_validator.py",
       "cwd": "${workspaceFolder}",
       "console": "integratedTerminal",
       "args": ["--case", "cube"]
@@ -16,7 +16,7 @@
       "type": "python",
       "request": "launch",
       "python": "/Users/jjosburn/.conda/envs/dick-und-jane-repl/bin/python3",
-      "program": "${workspaceFolder}/tools/polytope_oracle/polytope_validator.py",
+      "program": "${workspaceFolder}/polytope-oracle/polytope_validator.py",
       "cwd": "${workspaceFolder}",
       "console": "integratedTerminal",
       "args": ["--case", "all"]
@@ -26,7 +26,7 @@
       "type": "python",
       "request": "launch",
       "python": "/Users/jjosburn/.conda/envs/dick-und-jane-repl/bin/python3",
-      "program": "${workspaceFolder}/tools/polytope_oracle/polytope_validator.py",
+      "program": "${workspaceFolder}/polytope-oracle/polytope_validator.py",
       "cwd": "${workspaceFolder}",
       "console": "integratedTerminal",
       "args": ["--polytope-json", "${input:polytopeJsonPath}"]
@@ -36,7 +36,7 @@
       "type": "python",
       "request": "launch",
       "python": "/Users/jjosburn/.conda/envs/dick-und-jane-repl/bin/python3",
-      "program": "${workspaceFolder}/tools/polytope_oracle/polytope_scene.py",
+      "program": "${workspaceFolder}/polytope-oracle/polytope_scene.py",
       "cwd": "${workspaceFolder}",
       "console": "integratedTerminal",
       "args": ["--scene", "all"]
@@ -46,7 +46,7 @@
       "type": "python",
       "request": "launch",
       "python": "/Users/jjosburn/.conda/envs/dick-und-jane-repl/bin/python3",
-      "program": "${workspaceFolder}/tools/polytope_oracle/polytope_scene.py",
+      "program": "${workspaceFolder}/polytope-oracle/polytope_scene.py",
       "cwd": "${workspaceFolder}",
       "console": "integratedTerminal",
       "args": ["--scene", "partial_occlusion"]
@@ -56,7 +56,7 @@
       "type": "python",
       "request": "launch",
       "python": "/Users/jjosburn/.conda/envs/dick-und-jane-repl/bin/python3",
-      "program": "${workspaceFolder}/tools/polytope_oracle/polytope_scene.py",
+      "program": "${workspaceFolder}/polytope-oracle/polytope_scene.py",
       "cwd": "${workspaceFolder}",
       "console": "integratedTerminal",
       "args": ["--scene", "two_prisms"]
@@ -66,7 +66,7 @@
       "type": "python",
       "request": "launch",
       "python": "/Users/jjosburn/.conda/envs/dick-und-jane-repl/bin/python3",
-      "program": "${workspaceFolder}/tools/polytope_oracle/polytope_scene.py",
+      "program": "${workspaceFolder}/polytope-oracle/polytope_scene.py",
       "cwd": "${workspaceFolder}",
       "console": "integratedTerminal",
       "args": ["--scene", "two_solids"]
@@ -76,7 +76,7 @@
       "type": "python",
       "request": "launch",
       "python": "/Users/jjosburn/.conda/envs/dick-und-jane-repl/bin/python3",
-      "program": "${workspaceFolder}/tools/polytope_oracle/freestyle_comparison.py",
+      "program": "${workspaceFolder}/tools/freestyle_comparison.py",
       "cwd": "${workspaceFolder}",
       "console": "integratedTerminal",
       "args": ["--scene", "all"]
@@ -86,7 +86,7 @@
       "type": "python",
       "request": "launch",
       "python": "/Users/jjosburn/.conda/envs/dick-und-jane-repl/bin/python3",
-      "program": "${workspaceFolder}/tools/polytope_oracle/freestyle_comparison.py",
+      "program": "${workspaceFolder}/tools/freestyle_comparison.py",
       "cwd": "${workspaceFolder}",
       "console": "integratedTerminal",
       "args": ["--scene", "partial_occlusion"]

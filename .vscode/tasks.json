@@ -6,7 +6,7 @@
       "type": "shell",
       "command": "/Users/jjosburn/.conda/envs/dick-und-jane-repl/bin/python3",
       "args": [
-        "tools/polytope_oracle/polytope_validator.py",
+        "polytope-oracle/polytope_validator.py",
         "--case",
         "cube"
       ],
@@ -25,7 +25,7 @@
       "type": "shell",
       "command": "/Users/jjosburn/.conda/envs/dick-und-jane-repl/bin/python3",
       "args": [
-        "tools/polytope_oracle/polytope_validator.py",
+        "polytope-oracle/polytope_validator.py",
         "--case",
         "all"
       ],
@@ -44,7 +44,7 @@
       "type": "shell",
       "command": "/Users/jjosburn/.conda/envs/dick-und-jane-repl/bin/python3",
       "args": [
-        "tools/polytope_oracle/polytope_scene.py",
+        "polytope-oracle/polytope_scene.py",
         "--scene",
         "all"
       ],
@@ -63,7 +63,7 @@
       "type": "shell",
       "command": "/Users/jjosburn/.conda/envs/dick-und-jane-repl/bin/python3",
       "args": [
-        "tools/polytope_oracle/polytope_scene.py",
+        "polytope-oracle/polytope_scene.py",
         "--scene",
         "partial_occlusion"
       ],
@@ -82,7 +82,7 @@
       "type": "shell",
       "command": "/Users/jjosburn/.conda/envs/dick-und-jane-repl/bin/python3",
       "args": [
-        "tools/polytope_oracle/freestyle_comparison.py",
+        "tools/freestyle_comparison.py",
         "--scene",
         "all"
       ],
